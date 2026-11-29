@@ -1,4 +1,4 @@
-package com.fyp.storage;
+package com.fyp.storage.repository;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -8,6 +8,9 @@ import java.util.List;
 import java.util.Optional;
 
 import com.fyp.RunContext;
+import com.fyp.storage.Row;
+import com.fyp.storage.Run;
+import com.fyp.storage.interfaces.ISqlExecutor;
 
 /**
  * Writes and reads the {@code runs} table, the record that makes a run id mean something.
@@ -38,9 +41,9 @@ public final class RunRepository {
     private static final String FIND_CONTEXT =
             "SELECT run_id, started_at, dataset, config_json FROM runs WHERE run_id = ?";
 
-    private final SqlExecutor sql;
+    private final ISqlExecutor sql;
 
-    public RunRepository(SqlExecutor sql) {
+    public RunRepository(ISqlExecutor sql) {
         this.sql = sql;
     }
 

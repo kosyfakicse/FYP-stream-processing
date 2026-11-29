@@ -28,7 +28,7 @@ public record RunContext(String runId, Instant startedAt, String dataset, String
 
     /** The run the command line job makes: the dataset named in {@code config.yaml}. */
     public static RunContext start(AppConfig config) {
-        return start(config, config.dataset().targetDataset());
+        return start(config, config.datasets().targetDataset());
     }
 
     /**

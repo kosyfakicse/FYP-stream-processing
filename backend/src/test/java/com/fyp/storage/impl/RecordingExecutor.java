@@ -1,12 +1,15 @@
-package com.fyp.storage;
+package com.fyp.storage.impl;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 
+import com.fyp.storage.Row;
+import com.fyp.storage.interfaces.ISqlExecutor;
+
 /** Captures every statement so repositories and the sink can be tested without a database. */
-public final class RecordingExecutor implements SqlExecutor {
+public final class RecordingExecutor implements ISqlExecutor {
 
     public record Call(String sql, List<?> args) {
     }

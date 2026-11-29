@@ -1,0 +1,26 @@
+datasets:
+  target_dataset: "demo_tweet"
+
+  demo_tweet:
+    description: "tweets"
+    file: "data/raw/demo_tweet.csv"
+    window_size_seconds: 16
+
+  nexmark:
+    description: "Nexmark benchmark (future)"
+    file: null
+
+pipeline:
+  pipeline_config: 1
+  flink:
+    parallelism: 1
+
+  window_size_seconds: 15
+  state_tick_seconds: 5
+  interaction_tick_seconds: 3
+  batch_size: 7
+  duckdb_file: "data/test.duckdb"
+
+application:
+  uploads_dir: "data/uploads"
+  upload_ttl_days: 14

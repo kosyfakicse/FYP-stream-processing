@@ -16,13 +16,6 @@
             "mainClass": "com.fyp.ApiApplication",
             "vmArgs": "--add-opens java.base/java.util=ALL-UNNAMED --add-opens java.base/java.lang=ALL-UNNAMED",
             "cwd": "${workspaceFolder}/backend"
-        },
-        {
-            "type": "jdk",
-            "name": "Run HelloWorld",
-            "request": "launch",
-            "mainClass": "com.fyp.Main",
-            "cwd": "${workspaceFolder}/backend"
         }
     ]
 }

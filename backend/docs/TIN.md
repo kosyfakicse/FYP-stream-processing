@@ -32,13 +32,14 @@ hashtag-free included, which is what makes invariant 4 below assertable at all -
 
 ## Intervals
 
-Three independent knobs, all in seconds, all read from `pipeline` in `config.yaml`:
+Three independent knobs, all in seconds, read from `config.yaml` -- the ticks from `pipeline`, the
+window from the target dataset entry or its `pipeline` fallback:
 
 | key | decides |
 |---|---|
 | `state_tick_seconds` | how often each vertex's state is written |
 | `interaction_tick_seconds` | how often each edge writes its interaction row |
-| `window_size_seconds` | how long one trend is -- `W1`'s reporting interval |
+| `window_size_seconds` | how long one trend is -- `W1`'s reporting interval; set per dataset entry, with `pipeline.window_size_seconds` as the fallback |
 
 **The divisibility rule.** A tick interval must divide the window size. Tumbling intervals are anchored
 to the epoch, so `1` and `5` into `60` line up with the window boundary and `7` does not: a 7-second
@@ -55,10 +56,12 @@ interactions are already per-interval -- `BoxRecorderTest` runs two ticks and re
 against the per-tick delta. `W1` is not: a Flink window function only sees its bucket when the bucket
 closes, so `state_tick_seconds` below `window_size_seconds` still yields one `W1` row per
 (window, category). Per-tick `W1` snapshots need the window stage rebuilt as a `KeyedProcessFunction`
-with its own timers, which is deferred; the shipped `config.yaml` sets all three to 60 so nothing looks
-finer than it is.
+with its own timers, which is deferred; the shipped `config.yaml` gives twitter_x a day-sized 86400s
+window (demo_tweet uses 60s) with 60s ticks, and `W1` still writes nothing finer than one row per fired
+(window, category).
 
-**Where the rule is enforced.** `PipelineConfig.validateTicks()`, called by `ConfigLoader.load` -- the
+**Where the rule is enforced.** `PipelineConfig.validateTicks()` for the pipeline fallback and
+`DatasetConfig.validateWindows()` for every entry override, both called by `ConfigLoader.load` -- the
 one reader both `run.bat` and `POST /runs` go through -- so a straddling pair is refused before a job is
 built, with both values in the message. An absent key binds to 0 and is reported as "must be positive"
 rather than as a divisibility oddity.
@@ -355,7 +358,7 @@ The three small things the vocabulary work left behind, done as a set.
 ## Deferred: the size sweep
 
 The sweep is over the three intervals, and the shipped fixture cannot support it:
-`data/raw/tweet_hashtag.csv` is 50 rows spanning **59 seconds** with 3 users, measured as
+`data/raw/demo_tweet.csv` is 50 rows spanning **59 seconds** with 3 users, measured as
 
 | window | (category, window) results fired | events each | mean users per result |
 |---|---|---|---|

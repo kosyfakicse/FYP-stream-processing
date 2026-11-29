@@ -22,6 +22,7 @@ not have to go through either; it can open the file itself.
 | Path | Status |
 |------|--------|
 | CSV dataset -> hashtags -> event-time tumbling windows -> per-source attribution -> DuckDB | working, see `AttributionJob` |
+| Pipeline kinds: `pipeline_config` 1 (`demo_tweet`, hashtags in the tweet body) and 2 (`twitter_x`, the dump's `hashtags` column) | working; `run.bat job twitter_x 2` reads the X dump, sorts it by `date_posted` and maps `user_posted` + `hashtags` to events. 3 (`nexmark`) is declared and refused before a run row |
 | `runs` + `window_outputs` writes and run-scoped retrieval | working |
 | `datasets` rows + the uploads directory (`DatasetRepository`) | working, `/datasets` POST, GET, GET-by-id, DELETE |
 | `POST /runs` (`{"datasetId": ...}` in, run id out) over Spring Boot | working, see `run.bat serve` |
@@ -29,7 +30,7 @@ not have to go through either; it can open the file itself.
 | Kafka source | not wired; config has no kafka block yet (see `docs` in the repo root) |
 | Provenance graph: `tin_vertices` + `tin_edges` per run, and a `tin_states` row for what each box holds | working. `K1`'s and `M1`'s boxes and every `W1` firing; `runs.provenance_enabled` is written as `true` |
 | `tin_interactions` -- what an edge carried, counted on that edge | working: `K1 -> M1` in tweets (`category` is `null` there), `M1 -> W1` in hashtag events, `W1 -> S1` the results the sink was handed -- one row per (edge, interval[, category]) |
-| The three intervals (`window_size_seconds`, `state_tick_seconds`, `interaction_tick_seconds`) | working, all three shipped at 60. A tick that does not divide the window is refused when the config is read. `W1` cannot be snapshotted mid-window yet -- see `docs/TIN.md` |
+| The three intervals (`window_size_seconds`, `state_tick_seconds`, `interaction_tick_seconds`) | working: each dataset entry sets its own window (demo_tweet 60s, twitter_x 86400s because its posts sit hours apart), and `pipeline.window_size_seconds` is the fallback for entries that set none. Ticks are 60s, and a tick that does not divide any configured window is refused when the config is read. `W1` cannot be snapshotted mid-window yet -- see `docs/TIN.md` |
 | `GET /runs/{runId}/graph` -- the four `tin_*` tables as one `{vertices, edges, states, interactions}` body | working, see `docs/API.md`. `run.bat graph <runId>` prints the same four tables straight out of the database and `frontend/test.py` now prints this route's body, so both reads are exercised; neither is a display -- the Streamlit dashboard is still not started |
 | The four invariants of `docs/TIN.md` checked against stored rows | working: `ProvenanceInvariantTest` runs 1 to 3 over a fixture whose ticks are finer than its window, and `AttributionPipelineEndToEndTest` reads `K1`'s box against the csv row count for 4 |
 | Streamlit dashboard | not started |
@@ -60,11 +61,14 @@ winget install EclipseAdoptium.Temurin.17.JDK
 run.bat test
 
 :: 3. Run the pipeline on the configured dataset, then read the results back by run id
-run.bat
+run.bat job
+
+:: or override both selections for one run: a datasets entry, then a pipeline definition
+run.bat job demo_tweet 1
 ```
 
 Step 2 is the gate. The suite starts a real Flink MiniCluster in-process and writes to real DuckDB
-files under JUnit temp directories, so all 138 tests passing means the JDK, Flink and the DuckDB driver
+files under JUnit temp directories, so all 167 tests passing means the JDK, Flink and the DuckDB driver
 all line up -- and it never opens `../data/attribution.duckdb`, so it runs while the API server is up.
 [Tests](#tests) says what each class covers.
 
@@ -146,7 +150,6 @@ backend/src/main/
     |-- ApiApplication.java           # main(): the HTTP surface, three beans and nothing else
     |-- GraphReport.java              # main(): run.bat graph, one stored run's four tin_* tables
     |-- RunContext.java               # runId, startedAt, dataset, config snapshot
-    |-- Main.java                     # scratch sample from the JDK setup, not part of the pipeline
     |-- api/                # RunController (POST /runs, GET /runs, GET /runs/{runId} and its
     |                     # /graph) + DatasetController (POST /datasets and its three reads) -- the
     |                     # only classes that mention Spring
@@ -154,19 +157,24 @@ backend/src/main/
     |                     # DatasetService (store, list, find, delete, collectExpired): what a
     |                     # controller is allowed to talk to
     |-- config/             # AppConfig + DatasetConfig/FlinkConfig/PipelineConfig records, ConfigLoader
-    |-- model/              # Tweet, UnifiedEvent, Attribution, WindowOutput, ProvenanceRecord,
-    |                     # Vertex, Edge, State, Interaction, RunVertices, RunGraph
+    |-- model/              # Tweet, TwitterXPost, UnifiedEvent, Attribution, WindowOutput,
+    |                     # ProvenanceRecord, Vertex, Edge, State, Interaction, RunVertices, RunGraph
     |-- pipeline/
-    |   |-- loader/         # CsvDatasetLoader -> List<Tweet>, DatasetScan (upload check),
-    |   |                   # DatasetFormatException
-    |   |-- flink/          # HashtagExtractor, TweetTimestampAssigner, CategoryAttributionFunction,
+    |   |-- definition/     # IPipelineDefinition + BuiltPipeline in interfaces/, PipelineDefinitions
+    |   |                   # (kind -> class), impl/DemoTweetPipeline and impl/TwitterXPipeline
+    |   |-- loader/         # CsvDatasetLoader -> List<Tweet> (demo shape), TwitterXDatasetLoader ->
+    |   |                   # List<TwitterXPost> (quoted CSV, ISO dates, sorted), DatasetScan
+    |   |                   # (upload check), DatasetFormatException
+    |   |-- flink/          # HashtagExtractor and HashtagColumnExtractor, TweetTimestampAssigner
+    |   |                   # and TwitterXTimestampAssigner, CategoryAttributionFunction,
     |   |                   # BoxRecorder (a vertex's box per interval), InteractionRecorder (an edge's
     |   |                   # traffic per interval)
     |   |-- graph/          # ProvenanceGraph: mints K1/M1/F1/W1/S1 for one run and links them
     |   `-- sink/           # DuckDbSink + DuckDbSinkWriter (Sink V2, batch 100)
-    `-- storage/            # SqlExecutor (interface), DuckDbExecutor, SchemaInitializer,
-                            # RunRepository, WindowOutputRepository, ProvenanceRepository,
-                            # DatasetRepository + Dataset, Row, RunResults, Run
+    `-- storage/            # SchemaInitializer + Dataset, Row, Run, RunResults
+        |-- impl/           # DuckDbExecutor, the JDBC implementation of ISqlExecutor
+        |-- interfaces/     # ISqlExecutor, the only way the pipeline talks to the database
+        `-- repository/     # DatasetRepository, RunRepository, WindowOutputRepository, ProvenanceRepository
 ```
 
 `api/` is the only package that may mention Spring, and `ApiApplication` is the only file that
@@ -176,7 +184,7 @@ loaded. The split is one deep: a controller calls a service, a service calls rep
 calls upward.
 
 SQL lives in `storage/`, Flink lives in `pipeline/`, and the sink reaches the database only through
-the `SqlExecutor` interface, which is why `DuckDbSinkWriterTest` can count batches with no database
+the `ISqlExecutor` interface, which is why `DuckDbSinkWriterTest` can count batches with no database
 attached (`RecordingExecutor`).
 
 ## Provenance Capture
@@ -233,8 +241,14 @@ job, listed in `schema.sql`:
 ## Running
 
 ```cmd
-:: the pipeline: reads dataset.target_dataset, writes ../data/attribution.duckdb
-run.bat
+:: the pipeline: both selections from config.yaml, writes ../data/attribution.duckdb
+run.bat job
+
+:: the same job with both selections overridden: a datasets entry and a pipeline definition
+run.bat job demo_tweet 1
+
+:: kind 2 over the X dump, day windows from its twitter_x entry
+run.bat job twitter_x 2
 
 :: compile only
 run.bat compile
@@ -273,16 +287,20 @@ Reset it after editing `schema.sql`, not just when you want a clean slate. Every
 with: a database that predates the `tin_*` fixes still holds the old definitions, and the new inserts
 fail on the missing columns until the file goes.
 
-`run.bat` dispatches on its first word. Only `graph` takes a second one, and even that is not a program
-argument: Maven's `exec:exec` builds its `java` command line from the `<arguments>` list in `pom.xml` and
-forwards nothing from the caller, so `graph` passes the id as `-DrunId=...`, the pom has an empty `runId`
-property so the other routes' command lines are unchanged, and `GraphReport` reads the property. For the
-Maven goals underneath, call Maven yourself from `backend/`. The pom reads the `mainClass` property,
-not `exec.mainClass`:
+`run.bat` dispatches on its first word. `graph` takes a run id and `job` takes two optional words -- a
+`datasets` entry and a pipeline definition -- and none of those reaches the main class by itself:
+Maven's `exec:exec` builds its `java` command line from the `<arguments>` list in `pom.xml` and forwards
+nothing from the caller. Each value therefore travels as a Maven property. `graph` passes the id as
+`-DrunId=...`, which becomes a system property `GraphReport` reads; `job` passes `-DjobDataset=...` and
+`-DjobPipeline=...`, which the pom appends as plain program arguments `AttributionJob` reads, an empty
+word leaving `config.yaml` in charge. All three properties are empty by default, so every other route's
+command line is unchanged. For the Maven goals underneath, call Maven yourself from `backend/`. The pom
+reads the `mainClass` property, not `exec.mainClass`:
 
 ```cmd
 mvn compile exec:exec "-DmainClass=com.fyp.ApiApplication"
 mvn compile exec:exec "-DmainClass=com.fyp.GraphReport" "-DrunId=run-20261122-1725-2282"
+mvn compile exec:exec "-DjobDataset=demo_tweet" "-DjobPipeline=1"
 ```
 
 If `mvn` is not on `PATH`, use the copy `run.bat` prints at the top of every run
@@ -291,7 +309,7 @@ If `mvn` is not on `PATH`, use the copy `run.bat` prints at the top of every run
 Expected output of a run, after the Flink shutdown noise:
 
 ```
-run-20261114-1516-3fa4: 3 window outputs, 57 hashtag events counted from tweet_hashtag.csv
+run-20261114-1516-3fa4: 3 window outputs, 57 hashtag events counted from demo_tweet.csv
 [1793844000000,1793844060000) AI         count=21   {"user_1":4,"user_2":10,"user_3":7}
 [1793844000000,1793844060000) DATA       count=18   {"user_1":3,"user_2":8,"user_3":7}
 [1793844000000,1793844060000) UST        count=18   {"user_1":5,"user_2":5,"user_3":8}
@@ -309,7 +327,7 @@ fails with a parameter-marshalling error.
 run-20261122-1725-2282: 4 vertices, 3 edges, 5 states, 7 interactions
 
 == tin_vertices ==
-K1   | source   | csv dataset tweet_hashtag (50 rows)
+K1   | source   | csv dataset demo_tweet (50 rows)
 M1   | map      | hashtag extractor, one event per hashtag
 S1   | sink     | duckdb sink, window_outputs, tin_interactions and tin_states
 W1   | window   | 60s tumbling count, keyed by category
@@ -471,7 +489,7 @@ curl http://localhost:8000/runs/run-20261116-0646-236e/graph
 
 One SELECT per `tin_*` table and the rows handed back as `{vertices, edges, states, interactions}`,
 which is `G = (V, E, R)` plus `S` in the shape a graph library takes without a database driver in the
-client. `service.findGraph` builds a `ProvenanceRepository` over the same `SqlExecutor` the write paths
+client. `service.findGraph` builds a `ProvenanceRepository` over the same `ISqlExecutor` the write paths
 use, and the controller maps the four model records to four response records -- the `runId` field the
 model types carry is dropped, because the caller just put it in the path.
 
@@ -501,7 +519,7 @@ bytes are written verbatim to `dataset.uploads_dir` under a fresh id and a `data
 was stored. Nothing runs, so the call is fast and returns before any window is computed.
 
 ```cmd
-curl -X POST -H "Content-Type: text/csv" --data-binary @..\data\raw\tweet_hashtag.csv "http://localhost:8000/datasets?name=october.csv"
+curl -X POST -H "Content-Type: text/csv" --data-binary @..\data\raw\demo_tweet.csv "http://localhost:8000/datasets?name=october.csv"
 ```
 
 ```json
@@ -557,7 +575,7 @@ run.bat test
 mvn -Dtest=AttributionPipelineEndToEndTest test
 ```
 
-138 tests: pure ones for config, hashtag extraction, CSV loading and attribution arithmetic; MiniCluster
+167 tests: pure ones for config, hashtag extraction, CSV loading and attribution arithmetic; MiniCluster
 ones for the window firing and for the two recorders -- `BoxRecorderTest` is the one that notices if a box
 ever stops accumulating across intervals, `InteractionRecorderTest` the one that notices if a hashtag which
 said nothing in a tick starts writing a row about it; `RecordingExecutor` ones for batch shape and SQL,
@@ -569,7 +587,9 @@ is rejected when the row carries a hashtag, and that it is *not* rejected when t
 DuckDB treats two nulls as distinct, so the retry guard covers the hashtag-bearing rows only); and
 `AttributionPipelineEndToEndTest`, which runs CSV to a real DuckDB file in a temp directory twice to
 prove two runs coexist -- including their own `K1`/`M1`/`W1`/`S1`, their own five states and their own
-seven interactions; and `ProvenanceInvariantTest`, which runs invariants 1 to 3 of `docs/TIN.md` over those
+seven interactions; `TwitterXPipelineEndToEndTest`, the kind-2 version: an out-of-order X-shaped csv
+into day windows, where a tagless post is counted by `K1`'s box and not carried over `M1 -> W1`; and
+`ProvenanceInvariantTest`, which runs invariants 1 to 3 of `docs/TIN.md` over those
 stored rows -- a box's growth against the edge carrying its unit, a window's count against the sum of the
 ticks that fed it, a firing's state against what the sink was handed. Its fixture is the only one whose
 ticks are finer than its window, because with a single interval all three checks compare one number with
@@ -578,7 +598,7 @@ itself.
 
 `DatasetScanTest` and `DatasetRepositoryTest` follow the same split: the scanner is a function from
 bytes to a row count, so it needs no database, and the repository is tested against a recording
-`SqlExecutor` and a `@TempDir`, so the SQL it emits and the files it writes are both asserted without
+`ISqlExecutor` and a `@TempDir`, so the SQL it emits and the files it writes are both asserted without
 DuckDB or a clock in the way. `DatasetServiceTest` then checks the only thing the service adds -- that
 it hands the repository an `Instant` from now.
 

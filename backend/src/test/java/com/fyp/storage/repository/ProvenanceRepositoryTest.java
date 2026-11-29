@@ -1,4 +1,4 @@
-package com.fyp.storage;
+package com.fyp.storage.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -15,6 +15,9 @@ import com.fyp.model.Edge;
 import com.fyp.model.Interaction;
 import com.fyp.model.State;
 import com.fyp.model.Vertex;
+import com.fyp.storage.SchemaInitializer;
+import com.fyp.storage.impl.DuckDbExecutor;
+import com.fyp.storage.impl.RecordingExecutor;
 
 /**
  * The {@code tin_*} tables against a real DuckDB, because the two claims worth proving about them are
@@ -22,7 +25,7 @@ import com.fyp.model.Vertex;
  */
 class ProvenanceRepositoryTest {
 
-    private static final Vertex K1 = new Vertex("K1", "run-a", "source", "csv dataset tweet_hashtag");
+    private static final Vertex K1 = new Vertex("K1", "run-a", "source", "csv dataset demo_tweet");
     private static final Vertex W1 = new Vertex("W1", "run-a", "window", "60s tumbling count");
     private static final Edge K1_TO_W1 = new Edge("run-a", "K1", "W1");
     private static final State PYTHON = new State("run-a", "W1", "PYTHON", 1_000L, 2_000L, 3L,

@@ -40,8 +40,8 @@ class RunContextTest {
 
         assertThat(run.runId()).startsWith("run-");
         assertThat(run.startedAt()).isBeforeOrEqualTo(Instant.now());
-        assertThat(run.dataset()).isEqualTo("tweet_hashtag");
-        assertThat(run.configJson()).contains("\"target_dataset\":\"tweet_hashtag\"");
+        assertThat(run.dataset()).isEqualTo("demo_tweet");
+        assertThat(run.configJson()).contains("\"target_dataset\":\"demo_tweet\"");
     }
 
     /**
@@ -53,6 +53,6 @@ class RunContextTest {
         RunContext run = RunContext.start(ConfigLoader.load(), "ds-20261116-0931-4e11");
 
         assertThat(run.dataset()).isEqualTo("ds-20261116-0931-4e11");
-        assertThat(run.configJson()).contains("\"target_dataset\":\"tweet_hashtag\"");
+        assertThat(run.configJson()).contains("\"target_dataset\":\"demo_tweet\"");
     }
 }

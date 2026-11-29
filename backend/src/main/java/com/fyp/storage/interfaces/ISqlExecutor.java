@@ -1,6 +1,8 @@
-package com.fyp.storage;
+package com.fyp.storage.interfaces;
 
 import java.util.List;
+
+import com.fyp.storage.Row;
 
 /**
  * The only way the rest of the pipeline talks to the database.
@@ -10,7 +12,7 @@ import java.util.List;
  * {@code bulk_write} but only ever had a printing implementation: the Python
  * {@code class DuckDB(IDatabase)} body was empty, so all of this is new.
  */
-public interface SqlExecutor extends AutoCloseable {
+public interface ISqlExecutor extends AutoCloseable {
 
     /** Runs a statement that returns nothing, such as DDL. */
     void execute(String sql);

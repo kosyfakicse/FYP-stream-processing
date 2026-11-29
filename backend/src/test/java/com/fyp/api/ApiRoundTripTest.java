@@ -29,15 +29,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fyp.RunContext;
 import com.fyp.config.AppConfig;
+import com.fyp.config.ApplicationConfig;
 import com.fyp.config.DatasetConfig;
 import com.fyp.config.DatasetEntry;
 import com.fyp.config.FlinkConfig;
 import com.fyp.config.PipelineConfig;
 import com.fyp.model.WindowOutput;
-import com.fyp.storage.DuckDbExecutor;
 import com.fyp.storage.Row;
-import com.fyp.storage.RunRepository;
-import com.fyp.storage.WindowOutputRepository;
+import com.fyp.storage.impl.DuckDbExecutor;
+import com.fyp.storage.repository.RunRepository;
+import com.fyp.storage.repository.WindowOutputRepository;
 
 /**
  * The endpoints over real HTTP against the real pipeline and a real DuckDB file, which is the only
@@ -274,10 +275,10 @@ class ApiRoundTripTest {
             Files.writeString(dataset, CSV, StandardCharsets.UTF_8);
             Path db = tempDir.resolve("attribution.duckdb");
             return new AppConfig(
-                    new DatasetConfig("tweet_hashtag", uploadDir().toString(), 0,
-                            new DatasetEntry("api test data", dataset.toString()), null, null),
-                    new FlinkConfig(1),
-                    new PipelineConfig(1, 1, 1, 100, db.toString()));
+                    new DatasetConfig("demo_tweet",
+                            new DatasetEntry("api test data", dataset.toString(), null), null, null, null),
+                    new PipelineConfig("1", new FlinkConfig(1), 1, 1, 1, 100, db.toString()),
+                    new ApplicationConfig(uploadDir().toString(), 0));
         }
     }
 }

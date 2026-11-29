@@ -185,7 +185,7 @@ class RunControllerTest {
     @Test
     void everyRunInTheTableIsListedWithItsOwnRow() throws Exception {
         when(service.listRuns()).thenReturn(List.of(FINISHED_RUN,
-                new Run("run-20261116-1159-abcd", STARTED, null, "tweet_hashtag")));
+                new Run("run-20261116-1159-abcd", STARTED, null, "demo_tweet")));
 
         mvc.perform(get("/runs"))
                 .andExpect(status().isOk())

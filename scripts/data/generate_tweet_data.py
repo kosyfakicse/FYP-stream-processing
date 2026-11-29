@@ -7,7 +7,7 @@ config folded into flags, so one stdlib-only file makes the dataset and no Pytho
 Edit RECORDS, START, END and WINDOW_SIZE_SECONDS below this docstring to set how many rows the file holds,
 the event-time range they fall in, and the tumbler size, then run one of:
 
-    python scripts/data/generate_tweet_data.py                  # write data/raw/tweet_hashtag.csv
+    python scripts/data/generate_tweet_data.py                  # write data/raw/demo_tweet.csv
     python scripts/data/generate_tweet_data.py --dry-run        # look at it first
     python scripts/data/generate_tweet_data.py --records 20000 --end "2026-11-05 11:00:00"
     python scripts/data/generate_tweet_data.py --window-size-seconds 30
@@ -43,7 +43,7 @@ from datetime import datetime
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_OUTPUT = PROJECT_ROOT / "data" / "raw" / "tweet_hashtag.csv"
+DEFAULT_OUTPUT = PROJECT_ROOT / "data" / "raw" / "demo_tweet.csv"
 
 HEADER = "user_id,text,timestamp"
 

@@ -65,6 +65,12 @@
              default: every other route then gets a -DrunId= that no code reads, and GraphReport
              refuses to guess a run for you when it is empty. -->
         <runId></runId>
+
+        <!-- The two words `run.bat job [dataset] [config]` passes. They travel the same way: as
+             properties the <arguments> list below appends to the java command line, because
+             exec:exec forwards no program argument of its own. Empty means "use config.yaml". -->
+        <jobDataset></jobDataset>
+        <jobPipeline></jobPipeline>
     </properties>
 
     <dependencyManagement>
@@ -225,6 +231,8 @@
                         <argument>-classpath</argument>
                         <classpath/>
                         <argument>${mainClass}</argument>
+                        <argument>${jobDataset}</argument>
+                        <argument>${jobPipeline}</argument>
                     </arguments>
                 </configuration>
             </plugin>

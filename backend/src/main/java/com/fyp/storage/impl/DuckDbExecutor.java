@@ -1,4 +1,4 @@
-package com.fyp.storage;
+package com.fyp.storage.impl;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,6 +13,9 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.fyp.storage.Row;
+import com.fyp.storage.interfaces.ISqlExecutor;
+
 /**
  * JDBC against the {@code duckdb_jdbc} driver, which registers itself through
  * {@code META-INF/services}, so no {@code Class.forName} is needed.
@@ -20,7 +23,7 @@ import java.util.List;
  * <p>DuckDB allows one read-write process per file; the connection is held for the lifetime of the
  * instance and closed by {@link #close()}.
  */
-public final class DuckDbExecutor implements SqlExecutor {
+public final class DuckDbExecutor implements ISqlExecutor {
 
     private final Connection connection;
 

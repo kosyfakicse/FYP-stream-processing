@@ -1,4 +1,4 @@
-package com.fyp.storage;
+package com.fyp.storage.repository;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -19,6 +19,11 @@ import org.slf4j.LoggerFactory;
 
 import com.fyp.config.AppConfig;
 import com.fyp.pipeline.loader.DatasetScan;
+import com.fyp.storage.Dataset;
+import com.fyp.storage.Row;
+import com.fyp.storage.SchemaInitializer;
+import com.fyp.storage.impl.DuckDbExecutor;
+import com.fyp.storage.interfaces.ISqlExecutor;
 
 /**
  * Owns the uploads directory and the {@code datasets} rows that describe it.
@@ -60,13 +65,13 @@ public final class DatasetRepository implements AutoCloseable {
 
     private static final String ID_PATTERN = "ds-\\d{8}-\\d{4}-[0-9a-f]{4}";
 
-    private final SqlExecutor sql;
+    private final ISqlExecutor sql;
     private final Path uploadDir;
     private final Duration retention;
 
     private final Object connectionLock = new Object();
 
-    public DatasetRepository(SqlExecutor sql, Path uploadDir, Duration retention) {
+    public DatasetRepository(ISqlExecutor sql, Path uploadDir, Duration retention) {
         this.sql = sql;
         this.uploadDir = uploadDir;
         this.retention = retention;
@@ -75,8 +80,8 @@ public final class DatasetRepository implements AutoCloseable {
     /** The DuckDB file and uploads directory named in the config, with the configured retention. */
     public static DatasetRepository fromConfig(AppConfig config) {
         String url = DuckDbExecutor.urlFor(Path.of(config.pipeline().duckdbFile()));
-        return new DatasetRepository(new DuckDbExecutor(url), Path.of(config.dataset().uploadsDir()),
-                Duration.ofDays(config.dataset().uploadTtlDays()));
+        return new DatasetRepository(new DuckDbExecutor(url), Path.of(config.application().uploadsDir()),
+                Duration.ofDays(config.application().uploadTtlDays()));
     }
 
     /**

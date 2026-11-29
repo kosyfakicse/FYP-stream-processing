@@ -1,4 +1,4 @@
-package com.fyp.storage;
+package com.fyp.storage.repository;
 
 import java.util.Arrays;
 import java.util.List;
@@ -9,6 +9,7 @@ import com.fyp.model.Edge;
 import com.fyp.model.Interaction;
 import com.fyp.model.State;
 import com.fyp.model.Vertex;
+import com.fyp.storage.interfaces.ISqlExecutor;
 
 /**
  * Writes and reads the four tables one run's temporal interaction network is made of.
@@ -52,9 +53,9 @@ public final class ProvenanceRepository {
             "SELECT vertex_id, category, time_start, time_end, quantity, attribution_json, fired_at"
                     + " FROM tin_states WHERE run_id = ? ORDER BY time_start, vertex_id, category";
 
-    private final SqlExecutor sql;
+    private final ISqlExecutor sql;
 
-    public ProvenanceRepository(SqlExecutor sql) {
+    public ProvenanceRepository(ISqlExecutor sql) {
         this.sql = sql;
     }
 

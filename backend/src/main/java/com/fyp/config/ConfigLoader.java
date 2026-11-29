@@ -31,8 +31,10 @@ public final class ConfigLoader {
             }
             AppConfig config = yamlMapper().readValue(in, AppConfig.class);
             // Here rather than in the job so both routes refuse a bad pair of ticks the same way: this
-            // is the only config reader the API bean and AttributionJob.main share.
+            // is the only config reader the API bean and AttributionJob.main share. The entry windows
+            // are checked too, because a tick that divides the fallback can still straddle them.
             config.pipeline().validateTicks();
+            config.datasets().validateWindows(config.pipeline());
             return config;
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to read config resource: " + resource, e);

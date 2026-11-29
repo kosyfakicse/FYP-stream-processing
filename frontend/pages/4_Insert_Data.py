@@ -83,7 +83,7 @@ with tab1:
         st.download_button(
             label="Download Sample CSV",
             data=sample_csv,
-            file_name="tweet_hashtag_sample.csv",
+            file_name="demo_tweet_sample.csv",
             mime="text/csv",
         )
     with col_up:

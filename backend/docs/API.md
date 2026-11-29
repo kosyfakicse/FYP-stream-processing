@@ -67,7 +67,7 @@ Runs the whole pipeline over an upload that is already on disk, and waits for it
 | `Content-Type` | `application/json`. |
 | Query params | None. |
 | Returns | `{"runId": "run-20261116-0646-236e"}` |
-| Side effects | One `runs` row (`started_at`, `finished_at`, `dataset`, `config_json`, `provenance_enabled`) whose `dataset` column is the id you sent, one `window_outputs` row per firing window, and the same rows' provenance: four `tin_vertices` (`K1`, `M1`, `W1`, `S1`), three `tin_edges` (`K1->M1`, `M1->W1`, `W1->S1`), plus rows the job measures per interval -- `tin_states` holds the running box of `K1` and of `M1` once per `state_tick_seconds` and one `W1` row per fired (window, category), and `tin_interactions` holds `K1->M1` and `M1->W1` once per `interaction_tick_seconds` and one `W1->S1` row per firing. The three intervals come from `config.yaml` and currently all equal `window_size_seconds`, so today that is one row each per interval; see `docs/TIN.md` for what a finer tick changes. All of it stamped with the new run id, so a second run of the same dataset repeats the ids rather than colliding. The csv is only read, so the same dataset can be run again and again. |
+| Side effects | One `runs` row (`started_at`, `finished_at`, `dataset`, `config_json`, `provenance_enabled`) whose `dataset` column is the id you sent, one `window_outputs` row per firing window, and the same rows' provenance: four `tin_vertices` (`K1`, `M1`, `W1`, `S1`), three `tin_edges` (`K1->M1`, `M1->W1`, `W1->S1`), plus rows the job measures per interval -- `tin_states` holds the running box of `K1` and of `M1` once per `state_tick_seconds` and one `W1` row per fired (window, category), and `tin_interactions` holds `K1->M1` and `M1->W1` once per `interaction_tick_seconds` and one `W1->S1` row per firing. The three intervals come from `config.yaml`, where the two ticks must divide the window (shipped: a 60s window for demo_tweet -- the target an upload runs under -- an 86400s one for twitter_x, and 60s ticks); only intervals that saw data write rows, so a quiet stretch writes nothing. See `docs/TIN.md` for what a finer tick changes. All of it stamped with the new run id, so a second run of the same dataset repeats the ids rather than colliding. The csv is only read, so the same dataset can be run again and again. |
 | Duration | Synchronous. 50 rows is about 2 s, dominated by Flink MiniCluster startup, not by your data. |
 
 ```cmd
@@ -77,7 +77,7 @@ curl -X POST -H "Content-Type: application/json" -d "{\"datasetId\":\"ds-2026111
 ```python
 import requests
 # open() paths below are relative to backend/
-csv = open("../data/raw/tweet_hashtag.csv", "rb").read()
+csv = open("../data/raw/demo_tweet.csv", "rb").read()
 dataset_id = requests.post("http://localhost:8000/datasets", params={"name": "october.csv"},
                            data=csv, headers={"Content-Type": "text/csv"}).json()["datasetId"]
 run_id = requests.post("http://localhost:8000/runs", json={"datasetId": dataset_id}).json()["runId"]
@@ -106,7 +106,8 @@ Three things that are easy to get wrong:
   the check that the file is sorted by timestamp and has at least one row. The pipeline reads event
   time with monotonic watermarks, so unsorted input answers `200` and silently drops every event that
   looks late -- which a run can no longer be given, because it only accepts an id that passed. The
-  command line job (`run.bat`) still reads `dataset.target_dataset` straight off disk with no scan.
+  command line job (`run.bat job`) still reads a configured file straight off disk with no scan, unless
+  its first word names another `datasets` entry.
 - **A failed run still leaves a `runs` row.** The row is inserted before the csv is read, so a 400 or
   500 leaves one row with `finished_at` NULL and no `window_outputs` behind it. `ApiRoundTripTest`
   asserts exactly that, so it is the documented behaviour, not a leak to work around -- but a client
@@ -291,7 +292,7 @@ verbatim and recorded.
 | Duration | Milliseconds, plus upload size -- one pass over the text and one file write. |
 
 ```cmd
-curl -X POST -H "Content-Type: text/csv" --data-binary @..\data\raw\tweet_hashtag.csv "http://localhost:8000/datasets?name=october.csv"
+curl -X POST -H "Content-Type: text/csv" --data-binary @..\data\raw\demo_tweet.csv "http://localhost:8000/datasets?name=october.csv"
 ```
 
 ```python
@@ -403,9 +404,9 @@ user_2,#python is awesome,1793844001200
   commas, so this is the client's job: strip them, or replace them, before uploading. Nothing is
   quoted, ever.
 - `timestamp` is epoch **milliseconds** as a long. Flink reads event time in milliseconds and
-  `pipeline.window_size_seconds: 60` becomes 60,000 of them, so a seconds-unit csv still runs and still
-  returns 200 -- it just buckets 16 hours per window. The check is ordering and parsability, not
-  plausibility, so no error will tell you.
+  `datasets.demo_tweet.window_size_seconds` (60 shipped; uploads run under the target entry) becomes
+  60,000 of them, so a seconds-unit csv still runs and still returns 200 -- it just buckets 16 hours
+  per window. The check is ordering and parsability, not plausibility, so no error will tell you.
 - Blank lines are skipped and do not count toward `rowCount`.
 - UTF-8.
 
@@ -479,7 +480,7 @@ Do not write a client against these yet:
 |----------|--------|
 | `GET /runs?datasetId=` | not built. `runs.dataset` holds the `datasetId` from `POST /runs`, so the filter is one where clause over the list `GET /runs` already returns. |
 | `DELETE /runs/{runId}` | not built. Runs are history, and a frontend that offers a reset today gets `run.bat reset` instead. |
-| A window size per run | not built. Every run uses `pipeline.window_size_seconds` from `config.yaml`, so a sweep currently means editing the file and restarting. `runs.config_json` holds the snapshot each run actually used. |
+| A window size per run | not built. Every run uses its target entry's `window_size_seconds` (or the `pipeline.window_size_seconds` fallback) from `config.yaml`, so a sweep across widths means editing the file and restarting. `runs.config_json` holds the snapshot each run actually used. |
 | Refusing to delete a dataset a run names | not built. See `DELETE /datasets/{datasetId}`. |
 | Expiry sweep on a schedule | `DatasetService.collectExpired()` exists; nothing calls it. With `upload_ttl_days: 0` it deletes nothing regardless. |
 | Kafka source | config only. |
@@ -491,10 +492,12 @@ Do not write a client against these yet:
 
 | Key (`config.yaml`) | Effect |
 |-----|--------|
-| `dataset.uploads_dir` | Where `POST /datasets` writes. Relative to `backend/`. |
-| `dataset.upload_ttl_days` | `expiresAt` and what `collectExpired()` removes. `0` (shipped) = permanent. |
-| `dataset.target_dataset` | Which `dataset.entries` key the command line job reads, and what `runs.dataset` holds for a `run.bat` run. An HTTP run records the `datasetId` it was sent, not this. |
-| `pipeline.window_size_seconds` | Window length for every run. No per-run override yet. |
+| `application.uploads_dir` | Where `POST /datasets` writes. Relative to `backend/`. |
+| `application.upload_ttl_days` | `expiresAt` and what `collectExpired()` removes. `0` (shipped) = permanent. |
+| `datasets.target_dataset` | Which `datasets` entry the command line job reads, and what `runs.dataset` holds for a `run.bat job` run. An HTTP run records the `datasetId` it was sent, not this. A word after `job` overrides it for that run. |
+| `datasets.<name>.window_size_seconds` | The run's window when `<name>` is the target -- uploads run under `target_dataset`, so `demo_tweet`'s 60 applies. Falls back to `pipeline.window_size_seconds` when an entry sets none; the ticks must divide every configured window or the config is refused. |
+| `pipeline.pipeline_config` | Which pipeline definition a run builds: `1` (`demo_tweet`) and `2` (`twitter_x`) are runnable; `3` (`nexmark`) is declared and refused before a run row. A word after `job` overrides it for that run. |
+| `pipeline.window_size_seconds` | Fallback window length for entries that set none. The target entry's own `window_size_seconds` wins: `demo_tweet` 60 (an upload runs under it), `twitter_x` 86400 because its posts sit hours apart. No per-run override yet. |
 | `pipeline.state_tick_seconds` | How often `K1`'s and `M1`'s boxes are written. `W1` ignores it until it can be snapshotted mid-window. |
 | `pipeline.interaction_tick_seconds` | How often `K1->M1` and `M1->W1` are written. One `W1->S1` row per firing either way. |
 | `pipeline.duckdb_file` | Where results are written; also where the `datasets` table lives. |

@@ -3,20 +3,29 @@
 # Maven owns the classpath under Flink 2.2.1, and run ids are generated per execution now.
 #
 # Paths below are relative to backend/, the directory the job runs from.
+#
+# Three blocks, one question each: `datasets` says which data exists and how wide its windows are,
+# `pipeline` says what the run does to it, `application` says what the API process needs besides.
+# Port is not here: it lives in src/main/resources/application.properties, where Spring and run.bat
+# both read it.
 
-dataset:
-  target_dataset: "tweet_hashtag"
+datasets:
+  target_dataset: "demo_tweet"
 
-  # Where POST /datasets puts uploaded csvs. Relative to backend/, like every other path here.
-  uploads_dir: "../data/uploads"
+  # One entry per supported dataset: what it is, its file, and optionally the width of one window
+  # when this data's timeline needs its own. `file: null` means the file has not landed yet, so a run
+  # against that entry stops at "Dataset file path not set". `window_size_seconds: null` or absent
+  # means use the pipeline fallback below.
+  demo_tweet:
+    description: "Simpified tweets dataset for demo"
+    file: "../data/raw/demo_tweet.csv"
+    window_size_seconds: 60
 
-  # Uploads older than this get collected by DatasetRepository.deleteExpired(). Zero means keep
-  # uploads forever, so nothing is deleted until something calls it on a schedule.
-  upload_ttl_days: 0
-
-  tweet_hashtag:
-    description: "Generated tweets dataset from script"
-    file: "../data/raw/tweet_hashtag.csv"
+  twitter_x:
+    description: "Twitter/X dump, luminati-io sample, 1000 posts"
+    file: "../data/raw/twitter-posts.csv"
+    # Posts sit hours apart, so at 60s every window would hold a single post and nothing aggregates.
+    window_size_seconds: 604800
 
   nyc_taxi:
     description: "NYC Taxi dataset (future)"
@@ -26,16 +35,26 @@ dataset:
     description: "Nexmark benchmark (future)"
     file: null
 
-flink:
-  parallelism: 1
-
 pipeline:
+  # Which shape a run builds -- which operators it instantiates and which vertices it mints:
+  #   1 / demo_tweet     csv -> hashtag extractor -> tumbling count -> duckdb
+  #   2 / twitter_x      X dump csv -> hashtags column -> tumbling count -> duckdb
+  #   3 / nexmark        declared; its pipeline is written when the queries are settled
+  # A digit or the name is accepted. One choice for the whole run: the shape follows the columns,
+  # not the file name.
+  pipeline_config: 1
+
+  flink:
+    parallelism: 1
+
+  # Fallback width of one tumbling window, used by any entry that does not set its own. Both shipped
+  # entries do set one: the demo spans 58 seconds, the X dump five years, so they cannot share a width.
   window_size_seconds: 60
 
   # How often the graph writes about the pipeline. They are independent knobs -- a lifecycle recorded
-  # finely and a handoff recorded coarsely is the reason both exist -- and each must DIVIDE the window,
-  # because a tick that straddles a window boundary cannot be summed into that window's number. The job
-  # refuses to start otherwise.
+  # finely and a handoff recorded coarsely is the reason both exist -- and each must DIVIDE every
+  # window a run could use, the entries' overrides included, because a tick that straddles a window
+  # boundary cannot be summed into that window's number. The job refuses to start otherwise.
   #
   # Both are 60 today: W1's box is snapshotted by the window operator itself, which only wakes up when a
   # window closes, so a finer state tick than the window needs that operator rebuilt. See docs/TIN.md.
@@ -44,3 +63,11 @@ pipeline:
 
   batch_size: 100
   duckdb_file: "../data/attribution.duckdb"
+
+application:
+  # Where POST /datasets puts uploaded csvs. Relative to backend/, like every other path here.
+  uploads_dir: "../data/uploads"
+
+  # Uploads older than this get collected by DatasetRepository.deleteExpired(). Zero means keep
+  # uploads forever, so nothing is deleted until something calls it on a schedule.
+  upload_ttl_days: 0

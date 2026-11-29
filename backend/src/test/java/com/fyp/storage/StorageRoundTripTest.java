@@ -15,6 +15,10 @@ import org.junit.jupiter.api.io.TempDir;
 import com.fyp.RunContext;
 import com.fyp.model.Attribution;
 import com.fyp.model.WindowOutput;
+import com.fyp.storage.impl.DuckDbExecutor;
+import com.fyp.storage.repository.DatasetRepository;
+import com.fyp.storage.repository.RunRepository;
+import com.fyp.storage.repository.WindowOutputRepository;
 
 /**
  * The only storage test that touches a real database file. It is what proves the output_id sequence
@@ -40,11 +44,11 @@ class StorageRoundTripTest {
             RunRepository runs = new RunRepository(executor);
             WindowOutputRepository outputs = new WindowOutputRepository(executor);
 
-            runs.recordStart(new RunContext("run-a", STARTED, "tweet_hashtag", "{\"a\":1}"));
+            runs.recordStart(new RunContext("run-a", STARTED, "demo_tweet", "{\"a\":1}"));
             int written = outputs.insertAll("run-a", "W1", List.of(PYTHON, JAVA));
             runs.recordFinish("run-a", STARTED.plusSeconds(20));
 
-            runs.recordStart(new RunContext("run-b", STARTED.plusSeconds(60), "tweet_hashtag", "{\"b\":2}"));
+            runs.recordStart(new RunContext("run-b", STARTED.plusSeconds(60), "demo_tweet", "{\"b\":2}"));
             outputs.insertAll("run-b", "W1", List.of(PYTHON));
 
             assertThat(written).isEqualTo(2);

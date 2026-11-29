@@ -1,4 +1,4 @@
-package com.fyp.storage;
+package com.fyp.storage.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 
 import com.fyp.model.Attribution;
 import com.fyp.model.WindowOutput;
+import com.fyp.storage.Row;
+import com.fyp.storage.impl.RecordingExecutor;
 
 class WindowOutputRepositoryTest {
 

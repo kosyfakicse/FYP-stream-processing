@@ -1,6 +1,7 @@
 package com.fyp.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +16,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.fyp.RunContext;
 import com.fyp.config.AppConfig;
+import com.fyp.config.ApplicationConfig;
+import com.fyp.config.ConfigLoader;
 import com.fyp.config.DatasetConfig;
 import com.fyp.config.DatasetEntry;
 import com.fyp.config.FlinkConfig;
@@ -25,11 +28,11 @@ import com.fyp.model.State;
 import com.fyp.model.Vertex;
 import com.fyp.model.WindowOutput;
 import com.fyp.service.AttributionService;
-import com.fyp.storage.DuckDbExecutor;
-import com.fyp.storage.ProvenanceRepository;
-import com.fyp.storage.RunRepository;
 import com.fyp.storage.RunResults;
-import com.fyp.storage.WindowOutputRepository;
+import com.fyp.storage.impl.DuckDbExecutor;
+import com.fyp.storage.repository.ProvenanceRepository;
+import com.fyp.storage.repository.RunRepository;
+import com.fyp.storage.repository.WindowOutputRepository;
 
 /**
  * CSV in, DuckDB file out, results read back by run id. This is the test that would notice a
@@ -59,10 +62,10 @@ class AttributionPipelineEndToEndTest {
         jdbcUrl = DuckDbExecutor.urlFor(dbFile);
 
         config = new AppConfig(
-                new DatasetConfig("tweet_hashtag", tempDir.resolve("uploads").toString(), 0,
-                        new DatasetEntry("test data", datasetCsv.toString()), null, null),
-                new FlinkConfig(1),
-                new PipelineConfig(1, 1, 1, 100, dbFile.toString()));
+                new DatasetConfig("demo_tweet",
+                        new DatasetEntry("test data", datasetCsv.toString(), null), null, null, null),
+                new PipelineConfig("1", new FlinkConfig(1), 1, 1, 1, 100, dbFile.toString()),
+                new ApplicationConfig(tempDir.resolve("uploads").toString(), 0));
 
         executor = new DuckDbExecutor(jdbcUrl);
     }
@@ -94,6 +97,25 @@ class AttributionPipelineEndToEndTest {
     }
 
     /**
+     * A declared-but-unbuilt kind is refused before the run row, so a shape the job cannot build
+     * leaves nothing behind. {@code config-test.yaml} selects 3 (nexmark).
+     */
+    @Test
+    void refusesAKindWithNoPipelineBeforeWritingTheRunRow() throws Exception {
+        AppConfig unbuiltKind = ConfigLoader.load("config-test.yaml");
+
+        try (AttributionService service = new AttributionService(unbuiltKind, executor, jdbcUrl)) {
+            assertThatThrownBy(() -> service.run(datasetCsv))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("nexmark")
+                    .hasMessageContaining("1 (demo_tweet)");
+
+            service.ensureSchema();
+            assertThat(new RunRepository(executor).findAll()).isEmpty();
+        }
+    }
+
+    /**
      * The run records which operators it used and what each of them held. Two of the state rows are the
      * boxes the source and the map carry -- tag-blind, cumulative, with no user map because neither
      * operator ever held one -- and three are the windows, which is what a firing reports about itself.
@@ -107,7 +129,7 @@ class AttributionPipelineEndToEndTest {
             assertThat(provenance.findVertices(runId)).extracting(Vertex::vertexType)
                     .containsExactlyInAnyOrder("source", "map", "window", "sink");
             assertThat(provenance.findVertices(runId)).extracting(Vertex::description)
-                    .contains("csv dataset tweet_hashtag (4 rows)",
+                    .contains("csv dataset demo_tweet (4 rows)",
                             "duckdb sink, window_outputs, tin_interactions and tin_states");
             assertThat(provenance.findEdges(runId))
                     .extracting(edge -> edge.sourceVertex() + "->" + edge.targetVertex())
@@ -223,8 +245,8 @@ class AttributionPipelineEndToEndTest {
             RunContext recorded = runs.findByRunId(runId).orElseThrow();
 
             assertThat(recorded.runId()).isEqualTo(runId);
-            assertThat(recorded.dataset()).isEqualTo("tweet_hashtag");
-            assertThat(recorded.configJson()).contains("\"target_dataset\":\"tweet_hashtag\"");
+            assertThat(recorded.dataset()).isEqualTo("demo_tweet");
+            assertThat(recorded.configJson()).contains("\"target_dataset\":\"demo_tweet\"");
             assertThat(executor.query("SELECT finished_at FROM runs WHERE run_id = ?", List.of(runId))
                     .get(0).getObject(0)).isNotNull();
         }

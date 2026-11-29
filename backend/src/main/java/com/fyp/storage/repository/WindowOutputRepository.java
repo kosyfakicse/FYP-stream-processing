@@ -1,9 +1,10 @@
-package com.fyp.storage;
+package com.fyp.storage.repository;
 
 import java.util.List;
 
 import com.fyp.model.Attribution;
 import com.fyp.model.WindowOutput;
+import com.fyp.storage.interfaces.ISqlExecutor;
 
 /**
  * Writes window results and reads them back for one run.
@@ -23,9 +24,9 @@ public final class WindowOutputRepository {
 
     private static final String COUNT_BY_RUN = "SELECT COUNT(*) FROM window_outputs WHERE run_id = ?";
 
-    private final SqlExecutor sql;
+    private final ISqlExecutor sql;
 
-    public WindowOutputRepository(SqlExecutor sql) {
+    public WindowOutputRepository(ISqlExecutor sql) {
         this.sql = sql;
     }
 
