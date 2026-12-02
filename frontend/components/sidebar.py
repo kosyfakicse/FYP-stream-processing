@@ -57,6 +57,7 @@ def render_sidebar():
         st.page_link("pages/2_Query.py", label="Query")
         st.page_link("pages/3_TIN_Network.py", label="TIN Network")
         st.page_link("pages/4_Insert_Data.py", label="Insert Data")
+        st.page_link("pages/5_Runs_Datasets.py", label="Runs & Datasets")
 
         st.markdown("---")
 

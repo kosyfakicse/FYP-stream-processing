@@ -22,6 +22,7 @@ import org.springframework.web.client.RestClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fyp.config.AppConfig;
+import com.fyp.config.ApplicationConfig;
 import com.fyp.config.DatasetConfig;
 import com.fyp.config.DatasetEntry;
 import com.fyp.config.FlinkConfig;
@@ -88,10 +89,11 @@ class EmptyDatabaseReadTest {
                     StandardCharsets.UTF_8);
             Files.createDirectories(tempDir.resolve("uploads"));
             return new AppConfig(
-                    new DatasetConfig("tweet_hashtag", tempDir.resolve("uploads").toString(), 0,
-                            new DatasetEntry("nothing uploaded yet", dataset.toString()), null, null),
-                    new FlinkConfig(1),
-                    new PipelineConfig(1, 1, 1, 100, tempDir.resolve("attribution.duckdb").toString()));
+                    new DatasetConfig("demo_tweet",
+                            new DatasetEntry("nothing uploaded yet", dataset.toString(), null), null, null, null),
+                    new PipelineConfig("1", new FlinkConfig(1), 1, 1, 1, 100,
+                            tempDir.resolve("attribution.duckdb").toString()),
+                    new ApplicationConfig(tempDir.resolve("uploads").toString(), 0));
         }
     }
 }

@@ -55,12 +55,12 @@ FYP-stream-processing/
 |-- .vscode/                            # launch.json, tasks.json, settings.json for Java + Python
 |-- backend/                            # the whole system: Java, Flink, DuckDB, Spring Boot
 |   |-- pom.xml                         # Java dependencies and versions
-|   |-- run.bat                         # compile | serve | graph ID | tins | test | clean | reset
+|   |-- run.bat                         # compile | serve | job [dataset] [config] | graph ID | tins | test | clean | reset
 |   |-- README.md                       # why it is built this way, version coupling, gotchas
 |   |-- docs/API.md                     # the HTTP contract clients code against
 |   |-- src/main/java/com/fyp/          # api/ service/ pipeline/ storage/ config/ model/
 |   |-- src/main/resources/             # config.yaml, application.properties, schema.sql
-|   +-- src/test/java/com/fyp/          # 138 tests
+|   +-- src/test/java/com/fyp/          # 167 tests
 |-- data/                               # a clone holds exactly one file, data/uploads/.gitkeep: every
 |                                       # csv, parquet, the duckdb file and cleared-* archives are ignored
 |-- docker/                             # Kafka + Kafka UI for the replay step (not wired yet)
@@ -93,18 +93,18 @@ cd FYP-stream-processing
 backend\run.bat test
 ```
 
-That is the whole check: it compiles and runs 138 tests, and needs no database, no dataset, no Kafka and
+That is the whole check: it compiles and runs 167 tests, and needs no database, no dataset, no Kafka and
 no cluster -- every test builds its own storage under a temporary directory. Expected tail of the output:
 
 ```
-[INFO] Tests run: 138, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 167, Failures: 0, Errors: 0, Skipped: 0
 [INFO] BUILD SUCCESS
 ```
 
 ### Supply a dataset
 
 A clone contains no csv: `data\raw\*.csv` is gitignored, so nothing on disk matches
-`dataset.tweet_hashtag.file` in `backend/src/main/resources/config.yaml`. Generate one:
+`datasets.demo_tweet.file` in `backend/src/main/resources/config.yaml`. Generate one:
 
 ```cmd
 python scripts/data/generate_tweet_data.py --dry-run
@@ -116,11 +116,12 @@ with the `configs/tweets_config.json` it used to read, with the config folded in
 `RECORDS`, `START`, `END` and `WINDOW_SIZE_SECONDS` at the top of the file are the row count, the
 event-time range and the tumbler: 50 rows, 10:00:00 to 10:05:00 local with `END` exclusive, 60s windows.
 `--records` / `--start` / `--end` / `--window-size-seconds` override them without editing the file, and
-the size has to keep matching `pipeline.window_size_seconds` in config.yaml or the boundaries the script
-reports are not the windows the run fires.
+the size has to keep matching `datasets.demo_tweet.window_size_seconds` in config.yaml or the boundaries
+the script reports are not the windows the run fires. The shipped demo_tweet entry uses 60s, the
+generator's default; an entry that sets no window falls back to `pipeline.window_size_seconds`.
 
 It also prints, for every firing window, the `outputCount` and the per-category counts the run should
-store -- the known answer to check against `GET /runs/{runId}`. It writes `data\raw\tweet_hashtag.csv`,
+store -- the known answer to check against `GET /runs/{runId}`. It writes `data\raw\demo_tweet.csv`,
 the path config.yaml already names, and refuses to replace an existing file unless you pass `--force`,
 because nothing in git can bring that upload back.
 
@@ -157,7 +158,7 @@ calls below are the whole route, and each id is whatever the call before it prin
 rather than copying the placeholder:
 
 ```cmd
-curl -X POST -H "Content-Type: text/csv" --data-binary @data\raw\tweet_hashtag.csv "http://localhost:8000/datasets?name=tweet_hashtag.csv"
+curl -X POST -H "Content-Type: text/csv" --data-binary @data\raw\demo_tweet.csv "http://localhost:8000/datasets?name=demo_tweet.csv"
 curl http://localhost:8000/datasets
 curl -X POST -H "Content-Type: application/json" -d "{\"datasetId\":\"ds-...\"}" http://localhost:8000/runs
 curl http://localhost:8000/runs/run-...
@@ -175,12 +176,14 @@ response bodies are in `backend/docs/API.md`.
 ### Run the pipeline without HTTP
 
 ```cmd
-backend\run.bat
+backend\run.bat job demo_tweet 1
 ```
 
-Uses `dataset.target_dataset` from `backend/src/main/resources/config.yaml` and writes the same tables.
-This is the route that needs the csv from **Supply a dataset** above; with no file at that path it fails
-at startup.
+The two words replace `datasets.target_dataset` and `pipeline.pipeline_config` from
+`backend/src/main/resources/config.yaml` for this run only. With neither word, `backend\run.bat` (or
+`backend\run.bat job`) runs exactly what the file selects. Either way it writes the same tables. This is
+the route that needs the csv from **Supply a dataset** above; with no file at that path it fails at
+startup.
 
 ### Read one stored run's provenance back
 

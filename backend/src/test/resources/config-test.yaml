@@ -1,25 +1,27 @@
-dataset:
+datasets:
   target_dataset: "nexmark"
 
-  uploads_dir: "data/uploads"
-  upload_ttl_days: 14
-
-  tweet_hashtag:
+  demo_tweet:
     description: "tweets"
-    file: "data/raw/tweet_hashtag.csv"
+    file: "data/raw/demo_tweet.csv"
 
   nexmark:
     description: "Nexmark benchmark (future)"
     file: null
 
-flink:
-  parallelism: 3
-
 pipeline:
+  pipeline_config: 3
+  flink:
+    parallelism: 3
+
   window_size_seconds: 15
   state_tick_seconds: 5
   interaction_tick_seconds: 3
   batch_size: 7
   duckdb_file: "data/test.duckdb"
+
+application:
+  uploads_dir: "data/uploads"
+  upload_ttl_days: 14
 
 unexpected_future_key: "must not break loading"

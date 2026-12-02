@@ -11,10 +11,10 @@ import com.fyp.model.ProvenanceRecord;
 import com.fyp.model.RunVertices;
 import com.fyp.model.State;
 import com.fyp.model.WindowOutput;
-import com.fyp.storage.DuckDbExecutor;
-import com.fyp.storage.ProvenanceRepository;
-import com.fyp.storage.SqlExecutor;
-import com.fyp.storage.WindowOutputRepository;
+import com.fyp.storage.impl.DuckDbExecutor;
+import com.fyp.storage.interfaces.ISqlExecutor;
+import com.fyp.storage.repository.ProvenanceRepository;
+import com.fyp.storage.repository.WindowOutputRepository;
 
 /**
  * Buffers what the job observed and hands each full batch to the repositories, which is the Java answer
@@ -26,11 +26,11 @@ import com.fyp.storage.WindowOutputRepository;
  * the one row it observed at its own vertex, so both reach storage through this one path and cannot
  * disagree about what a window counted.
  *
- * <p>The batching seam is {@link SqlExecutor}, so a batch can be inspected without a database.
+ * <p>The batching seam is {@link ISqlExecutor}, so a batch can be inspected without a database.
  */
 public final class DuckDbSinkWriter implements SinkWriter<ProvenanceRecord> {
 
-    private final SqlExecutor sql;
+    private final ISqlExecutor sql;
     private final WindowOutputRepository windowOutputs;
     private final ProvenanceRepository provenance;
     private final RunVertices chain;
@@ -43,7 +43,7 @@ public final class DuckDbSinkWriter implements SinkWriter<ProvenanceRecord> {
         this(new DuckDbExecutor(jdbcUrl), chain, batchSize);
     }
 
-    public DuckDbSinkWriter(SqlExecutor sql, RunVertices chain, int batchSize) {
+    public DuckDbSinkWriter(ISqlExecutor sql, RunVertices chain, int batchSize) {
         this.sql = sql;
         this.windowOutputs = new WindowOutputRepository(sql);
         this.provenance = new ProvenanceRepository(sql);

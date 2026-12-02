@@ -8,6 +8,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import com.fyp.storage.interfaces.ISqlExecutor;
+
 /**
  * Creates the tables from {@code schema.sql} on the classpath.
  *
@@ -21,7 +23,7 @@ public final class SchemaInitializer {
     private SchemaInitializer() {
     }
 
-    public static void applyTo(SqlExecutor sql) {
+    public static void applyTo(ISqlExecutor sql) {
         for (String statement : statements(read())) {
             sql.execute(statement);
         }

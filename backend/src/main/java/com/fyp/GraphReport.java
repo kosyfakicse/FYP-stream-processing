@@ -1,5 +1,7 @@
 package com.fyp;
 
+import java.util.Arrays;
+
 import com.fyp.config.AppConfig;
 import com.fyp.config.ConfigLoader;
 import com.fyp.model.Edge;
@@ -33,8 +35,11 @@ public final class GraphReport {
 
     public static void main(String[] args) throws Exception {
         // `run.bat graph` hands the id over as a system property, because exec:exec builds its java
-        // command line from pom.xml and forwards no program argument. An argument still works from an IDE.
-        String runId = args.length > 0 ? args[0] : System.getProperty("runId", "");
+        // command line from pom.xml and forwards no program argument. An argument still works from an
+        // IDE. Blank words are skipped: every route also receives `run.bat job`'s two words, empty
+        // unless that route passed them.
+        String runId = Arrays.stream(args).filter(word -> !word.isBlank()).findFirst()
+                .orElse(System.getProperty("runId", ""));
         if (runId.isBlank()) {
             System.out.println("usage: run.bat graph <runId>");
             return;

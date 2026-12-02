@@ -1,0 +1,26 @@
+1. NOT DONE
+
+The five provenance queries are not finished: Backward, Forward, Temporal, Flow, and Versioning.
+demo_tweet is not finished. A repeated hashtag in one sentence must stay one row, and the quantity is how many times that hashtag appears. A sentence with no hashtag produces no row.
+twitter_x is not finished.
+nyc_taxi is not finished.
+The comparison page is not built.
+Evaluation and hardware prediction are not running.
+Nexmark is not connected. Q0 and Q5 are not running.
+
+2. WHAT WE WILL DO
+
+Use the same five queries for every dataset. A dataset only changes which columns fill contributor, category, timestamp, and quantity.
+The user picks a finished run and reads the charts. The user does not upload a file to run the experiment.
+
+demo_tweet columns: user_id, text, timestamp.
+twitter_x columns: user_posted, hashtags, date_posted.
+nyc_taxi columns: PULocationID, payment_type, tpep_pickup_datetime, total_amount.
+One run per dataset.
+
+Frontend: one comparison page for fine-grained, coarse-grained, and how-much, with the overhead of each.
+
+Backend: evaluation and hardware prediction. Each execution is its own run.
+Nexmark: Q0 is the empty pipeline and the cost baseline. Q5 counts bids per auction in a time window and feeds the five provenance queries.
+Q5 minus Q0 is the provenance overhead.
+Q1 and the other Nexmark queries are out of this round.

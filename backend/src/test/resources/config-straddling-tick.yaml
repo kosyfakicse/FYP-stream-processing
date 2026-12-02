@@ -1,19 +1,21 @@
-dataset:
-  target_dataset: "tweet_hashtag"
+datasets:
+  target_dataset: "demo_tweet"
 
-  uploads_dir: "data/uploads"
-  upload_ttl_days: 0
-
-  tweet_hashtag:
+  demo_tweet:
     description: "tweets"
-    file: "data/raw/tweet_hashtag.csv"
-
-flink:
-  parallelism: 1
+    file: "data/raw/demo_tweet.csv"
 
 pipeline:
+  pipeline_config: 1
+  flink:
+    parallelism: 1
+
   window_size_seconds: 60
   state_tick_seconds: 7
   interaction_tick_seconds: 60
   batch_size: 100
   duckdb_file: "data/test.duckdb"
+
+application:
+  uploads_dir: "data/uploads"
+  upload_ttl_days: 0

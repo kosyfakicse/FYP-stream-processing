@@ -75,8 +75,8 @@ public final class DatasetRepository implements AutoCloseable {
     /** The DuckDB file and uploads directory named in the config, with the configured retention. */
     public static DatasetRepository fromConfig(AppConfig config) {
         String url = DuckDbExecutor.urlFor(Path.of(config.pipeline().duckdbFile()));
-        return new DatasetRepository(new DuckDbExecutor(url), Path.of(config.dataset().uploadsDir()),
-                Duration.ofDays(config.dataset().uploadTtlDays()));
+        return new DatasetRepository(new DuckDbExecutor(url), Path.of(config.application().uploadsDir()),
+                Duration.ofDays(config.application().uploadTtlDays()));
     }
 
     /**

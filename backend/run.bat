@@ -1,7 +1,11 @@
 @echo off
 rem ---------------------------------------------------------------------------
 rem One script for the things you do all day in this project.
-rem   run.bat            compile, then run the pipeline on the configured dataset
+rem   run.bat            same as `run.bat job` with no words: run what config.yaml selects
+rem   run.bat job [DATASET] [CONFIG]
+rem                      compile, then run the pipeline; DATASET picks a datasets entry and CONFIG
+rem                      the pipeline definition (1, 2, 3 or a name such as demo_tweet); each word
+rem                      missing falls back to config.yaml
 rem   run.bat compile    compile only
 rem   run.bat serve      compile, then start the HTTP API (POST /runs); port from application.properties
 rem   run.bat graph ID   print one stored run's four tin_* tables; starts no job and writes no rows
@@ -82,7 +86,11 @@ call "%MVNCMD%" compile exec:exec "-DmainClass=com.fyp.model.TINs"
 goto :eof
 
 :job
-call "%MVNCMD%" compile exec:exec
+rem `run.bat job` arrives here with "job" as its first word, so it is shifted off first. The two
+rem words then travel as Maven properties because exec:exec forwards no program argument of its own;
+rem the pom appends them to the java command line, and AttributionJob reads them (see pom.xml).
+if /i "%~1"=="job" shift
+call "%MVNCMD%" compile exec:exec "-DjobDataset=%~1" "-DjobPipeline=%~2"
 goto :eof
 
 :test

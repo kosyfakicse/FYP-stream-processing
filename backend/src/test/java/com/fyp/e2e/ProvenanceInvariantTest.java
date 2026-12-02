@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import com.fyp.config.AppConfig;
+import com.fyp.config.ApplicationConfig;
 import com.fyp.config.DatasetConfig;
 import com.fyp.config.DatasetEntry;
 import com.fyp.config.FlinkConfig;
@@ -27,8 +28,8 @@ import com.fyp.model.RunGraph;
 import com.fyp.model.State;
 import com.fyp.model.WindowOutput;
 import com.fyp.service.AttributionService;
-import com.fyp.storage.DuckDbExecutor;
-import com.fyp.storage.WindowOutputRepository;
+import com.fyp.storage.impl.DuckDbExecutor;
+import com.fyp.storage.repository.WindowOutputRepository;
 
 /**
  * Invariants 1 to 3 of {@code docs/TIN.md}, run against the rows a finished job stored rather than
@@ -72,11 +73,11 @@ class ProvenanceInvariantTest {
         jdbcUrl = DuckDbExecutor.urlFor(dbFile);
 
         config = new AppConfig(
-                new DatasetConfig("tweet_hashtag", tempDir.resolve("uploads").toString(), 0,
-                        new DatasetEntry("test data", datasetCsv.toString()), null, null),
-                new FlinkConfig(1),
+                new DatasetConfig("demo_tweet",
+                        new DatasetEntry("test data", datasetCsv.toString(), null), null, null, null),
                 // The first run in the suite where the three intervals are not all the same size.
-                new PipelineConfig(4, 1, 1, 100, dbFile.toString()));
+                new PipelineConfig("1", new FlinkConfig(1), 4, 1, 1, 100, dbFile.toString()),
+                new ApplicationConfig(tempDir.resolve("uploads").toString(), 0));
 
         executor = new DuckDbExecutor(jdbcUrl);
     }

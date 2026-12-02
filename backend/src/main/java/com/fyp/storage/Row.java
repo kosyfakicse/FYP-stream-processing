@@ -5,8 +5,8 @@ import java.util.List;
 /**
  * One row read back from storage, addressed by column position.
  *
- * <p>Deliberately narrow: it exists so {@link SqlExecutor} can hand rows to the repositories
- * without leaking JDBC types into the rest of the codebase.
+ * <p>Deliberately narrow: it exists so {@link com.fyp.storage.interfaces.ISqlExecutor} can hand rows
+ * to the repositories without leaking JDBC types into the rest of the codebase.
  *
  * @param values column values in the order they were selected
  */

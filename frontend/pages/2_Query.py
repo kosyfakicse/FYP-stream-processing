@@ -133,7 +133,7 @@ with tab2:
     else:
         source_id = st.text_input("Enter Source User ID", value="user_1", key="fw_text")
 
-    if st.button("Run Forward Query", type="primary", key="fw_btn") and source_id:
+    if source_id:
         result = engine.get_forward_query(source_id, selected_run_id)
 
         if isinstance(result, str):

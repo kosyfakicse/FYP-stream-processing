@@ -34,3 +34,26 @@ def windows_to_df(run_data: dict) -> pd.DataFrame:
         "attribution": "attribution_json",
     })
     return df
+
+def get_datasets():
+    resp = requests.get(f"{BASE}/datasets", timeout=10)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def delete_dataset(dataset_id: str) -> int:
+    """DELETE returns 204 and an empty body. Return the status code, not JSON."""
+    resp = requests.delete(f"{BASE}/datasets/{dataset_id}", timeout=10)
+    resp.raise_for_status()
+    return resp.status_code
+
+
+def start_run(dataset_id: str) -> str:
+    """Start a run and wait for it. Returns the new runId."""
+    resp = requests.post(
+        f"{BASE}/runs",
+        json={"datasetId": dataset_id},
+        timeout=120,
+    )
+    resp.raise_for_status()
+    return resp.json()["runId"]
