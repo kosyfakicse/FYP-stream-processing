@@ -1,2 +1,72 @@
 [client]
 showSidebarNavigation = false
+
+[theme]
+base = "dark"
+primaryColor = "#0f6e6b"
+backgroundColor = "#0e1117"
+secondaryBackgroundColor = "#1a1f27"
+textColor = "#f6f1ea"
+linkColor = "#3d9b97"
+borderColor = "#2f3a40"
+codeBackgroundColor = "#1a1f27"
+codeTextColor = "#d7e4e2"
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "6px"
+buttonRadius = "6px"
+font = "'IBM Plex Sans':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+headingFont = "'IBM Plex Sans':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@600;700&display=swap"
+codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
+baseFontSize = 16
+baseFontWeight = 400
+metricValueFontSize = "32px"
+codeFontSize = "15px"
+headingFontSizes = ["36px", "28px", "22px", "18px", "16px", "16px"]
+headingFontWeights = [700, 600, 600, 600, 500, 500]
+linkUnderline = false
+paddingTop = "0.75rem"
+paddingBottom = "2.5rem"
+greenColor = "#3d9b97"
+redColor = "#d36b6b"
+yellowColor = "#c4a574"
+orangeColor = "#c9845a"
+blueColor = "#7aa2c4"
+violetColor = "#9b8bb4"
+grayColor = "#9aa3ad"
+chartCategoricalColors = [
+    "#0f6e6b",
+    "#3d9b97",
+    "#c4a574",
+    "#7aa2c4",
+    "#d36b6b",
+    "#9b8bb4",
+    "#9aa3ad",
+    "#c9845a",
+]
+chartSequentialColors = [
+    "#0b2e2d",
+    "#0f3f3d",
+    "#14524f",
+    "#0f6e6b",
+    "#1a8581",
+    "#3d9b97",
+    "#6bb3b0",
+    "#97c9c6",
+    "#c3dfdd",
+    "#e6f3f2",
+]
+dataframeBorderColor = "#2f3a40"
+dataframeHeaderBackgroundColor = "#1a1f27"
+dataframeHeaderTextColor = "#f6f1ea"
+
+[theme.sidebar]
+backgroundColor = "#0b0e13"
+secondaryBackgroundColor = "#161b22"
+codeBackgroundColor = "#161b22"
+textColor = "#f6f1ea"
+borderColor = "#2f3a40"
+primaryColor = "#0f6e6b"
+linkColor = "#3d9b97"
+paddingTop = "0.5rem"
+paddingBottom = "1.25rem"

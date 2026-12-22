@@ -57,3 +57,22 @@ def start_run(dataset_id: str) -> str:
     )
     resp.raise_for_status()
     return resp.json()["runId"]
+
+
+def upload_dataset(csv_bytes: bytes, filename: str) -> str:
+    """POST /datasets with raw CSV bytes. Returns the new datasetId."""
+    resp = requests.post(
+        f"{BASE}/datasets",
+        params={"name": filename},
+        data=csv_bytes,
+        headers={"Content-Type": "text/csv"},
+        timeout=30,
+    )
+    resp.raise_for_status()
+    return resp.json()["datasetId"]
+
+
+def upload_and_run(df: pd.DataFrame, filename: str) -> str:
+    """Upload a frame as CSV, start a run, and return the new runId."""
+    csv_bytes = df.to_csv(index=False).encode("utf-8")
+    return start_run(upload_dataset(csv_bytes, filename))

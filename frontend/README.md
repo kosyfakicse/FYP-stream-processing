@@ -12,9 +12,12 @@ The dashboard communicates with the backend **only through the HTTP API** and ne
 | Page | File | Description |
 |------|------|-------------|
 | Overview | `app.py` + `pages/1_Overview.py` | High-level metrics, top hashtags, latest windows |
-| Query & Lineage | `pages/2_Query.py` | Backward, Forward, Temporal, Flow, and Versioning queries |
+| Query | `pages/2_Query.py` | One pipeline. Backward, forward, temporal, flow, and versioning. |
 | TIN Network | `pages/3_TIN_Network.py` | Static architecture / topology diagram |
 | Insert Data | `pages/4_Insert_Data.py` | Upload or generate a CSV and trigger a pipeline run |
+| Runs & Datasets | `pages/5_Runs_Datasets.py` | List runs and datasets, re-run, download. Delete is not wired. |
+
+Provenance Comparison and Evaluation are not built. See `docs/page.md` for what each page does today.
 
 ---
 
@@ -27,7 +30,8 @@ frontend/
 │   ├── 1_Overview.py
 │   ├── 2_Query.py
 │   ├── 3_TIN_Network.py
-│   └── 4_Insert_Data.py
+│   ├── 4_Insert_Data.py
+│   └── 5_Runs_Datasets.py
 ├── components/
 │   ├── api_client.py          # HTTP client for /runs and /runs/{id}
 │   ├── query_engine.py        # Query logic on DataFrames from the API

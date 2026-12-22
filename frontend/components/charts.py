@@ -43,7 +43,12 @@ def create_trending_hashtags_chart(top_df: pd.DataFrame) -> go.Figure:
 # ------------------------------------------------------------------
 # Backward Query
 # ------------------------------------------------------------------
-def create_backward_bar_chart(attr_df: pd.DataFrame, output_id: str) -> go.Figure:
+def create_backward_bar_chart(
+    attr_df: pd.DataFrame,
+    output_id: str,
+    x_title: str = "User",
+    y_title: str = "Attribution Weight",
+) -> go.Figure:
     """
     Vertical bar chart of contributor attribution weights for one output window.
     Expects columns: contributor, weight
@@ -54,7 +59,7 @@ def create_backward_bar_chart(attr_df: pd.DataFrame, output_id: str) -> go.Figur
         x="contributor",
         y="weight",
         title=f"Contributor Weights · {output_id}",
-        labels={"contributor": "User", "weight": "Attribution Weight"},
+        labels={"contributor": x_title, "weight": y_title},
         color="weight",
         color_continuous_scale="Teal",
         text=df["weight"].map(lambda x: f"{x:.1%}"),
@@ -252,6 +257,390 @@ def create_flow_network_chart(
         paper_bgcolor="rgba(0,0,0,0)",
     )
     return fig
+
+
+def _result_share(quantity: int, result: int, unit: str) -> str:
+    """Share of the sink result. Only event edges use the same unit as the sink."""
+    if unit != "events" or not result:
+        return ""
+    return f" · {round(100 * quantity / result)}%"
+
+
+def create_query_pipeline(
+    nodes: list[str],
+    roles: dict,
+    quantities: dict,
+    edges: list[dict],
+    selected: str,
+    lit_nodes: set,
+    lit_edges: set,
+    compare: bool = False,
+    result: int = 0,
+    flow_to: str = "",
+) -> go.Figure:
+    """One horizontal operator chain. Pipes are the flow. Event pipes show their share of the sink."""
+    fig = go.Figure()
+    if not nodes:
+        fig.update_layout(height=220)
+        return fig
+
+    pos = {name: index for index, name in enumerate(nodes)}
+    max_qty = max([edge["quantity"] for edge in edges] or [1]) or 1
+    for edge in edges:
+        gap = 0.16
+        x0 = pos[edge["from"]] + gap
+        x1 = pos[edge["to"]] - gap
+        pair = (edge["from"], edge["to"])
+        lit = pair in lit_edges
+        width = 18 if lit else 10
+        color = "#7fd4cf" if lit else "#6b645c"
+        if x1 > x0:
+            fig.add_shape(
+                type="line",
+                x0=x0, x1=x1, y0=0, y1=0,
+                layer="below",
+                line=dict(color=color, width=width),
+            )
+            if flow_to == "source":
+                tip, tail = x0, min(x0 + 0.14, x1)
+            elif flow_to == "sink":
+                tip, tail = x1, max(x1 - 0.14, x0)
+            else:
+                tip = tail = None
+            if tip is not None:
+                fig.add_annotation(
+                    x=tip, y=0, ax=tail, ay=0,
+                    xref="x", yref="y", axref="x", ayref="y",
+                    showarrow=True,
+                    arrowhead=3,
+                    arrowsize=0.9,
+                    arrowwidth=width,
+                    arrowcolor=color,
+                )
+        unit = edge.get("unit") or ""
+        share = _result_share(int(edge["quantity"]), result, unit)
+        if compare and "compare" in edge:
+            label = f"{edge['quantity']:,} → {edge['compare']:,} {unit}{share}".rstrip()
+        else:
+            label = f"{edge['quantity']:,} {unit}{share}".rstrip()
+        fig.add_annotation(
+            x=(x0 + x1) / 2,
+            y=0.42,
+            text=label,
+            showarrow=False,
+            font=dict(size=15, color="#f6f1ea"),
+        )
+
+    colors, lines, text_colors = [], [], []
+    for name in nodes:
+        if name == selected:
+            colors.append("#0f6e6b")
+            lines.append("#0f6e6b")
+            text_colors.append("#ffffff")
+        elif name in lit_nodes:
+            colors.append("#e7f3f2")
+            lines.append("#7fd4cf")
+            text_colors.append("#1c1917")
+        else:
+            colors.append("#4a433c")
+            lines.append("#d9d0c6")
+            text_colors.append("#ffffff")
+
+    fig.add_trace(go.Scatter(
+        x=list(pos.values()),
+        y=[0] * len(nodes),
+        mode="markers+text",
+        text=[f"{quantities.get(name, 0):,}" for name in nodes],
+        textfont=dict(size=14, color=text_colors),
+        textposition="middle center",
+        marker=dict(size=62, color=colors, line=dict(width=2, color=lines)),
+        customdata=nodes,
+        hovertext=[f"{name} · {roles.get(name, '')} · {quantities.get(name, 0):,}" for name in nodes],
+        hoverinfo="text",
+        showlegend=False,
+    ))
+    fig.add_trace(go.Scatter(
+        x=list(pos.values()),
+        y=[-0.48] * len(nodes),
+        mode="text",
+        text=[f"<b>{name}</b><br><span style='color:#e7e2da'>{roles.get(name, '')}</span>" for name in nodes],
+        textposition="middle center",
+        hoverinfo="skip",
+        showlegend=False,
+    ))
+    fig.update_layout(
+        title=dict(text="Pipeline", font=dict(size=18, color="#f6f1ea"), x=0, xanchor="left"),
+        height=340,
+        showlegend=False,
+        margin=dict(l=24, r=24, t=56, b=24),
+        xaxis=dict(showgrid=False, zeroline=False, showticklabels=False, range=[-0.55, max(len(nodes) - 1, 1) + 0.55]),
+        yaxis=dict(showgrid=False, zeroline=False, showticklabels=False, range=[-0.95, 0.85]),
+        plot_bgcolor="#1c1917",
+        paper_bgcolor="#1c1917",
+        hovermode="closest",
+    )
+    return fig
+
+
+def create_query_timeline(labels: list[str], values: list[int], selected_index: int) -> go.Figure:
+    """Quantity of one node across windows. The selected window is the larger point."""
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=labels,
+        y=values,
+        mode="lines+markers+text",
+        text=[f"{value:,}" for value in values],
+        textposition="top center",
+        textfont=dict(size=14, color="#f6f1ea"),
+        line=dict(color="#7fd4cf", width=2.5),
+        marker=dict(
+            size=[12 if index == selected_index else 8 for index in range(len(values))],
+            color="#7fd4cf",
+            line=dict(width=0),
+        ),
+        hovertemplate="%{x}<br>%{y:,}<extra></extra>",
+        cliponaxis=False,
+        showlegend=False,
+    ))
+    low = min(values) if values else 0
+    high = max(values) if values else 1
+    span = max(high - low, 1)
+    fig.update_layout(
+        height=240,
+        margin=dict(l=8, r=8, t=36, b=40),
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+        xaxis=dict(
+            title=None,
+            type="category",
+            tickmode="array",
+            tickvals=labels,
+            ticktext=labels,
+            showgrid=False,
+            tickfont=dict(color="#f6f1ea", size=14),
+        ),
+        yaxis=dict(
+            title=None,
+            range=[low - span * 0.35, high + span * 0.55],
+            gridcolor="#4a433c",
+            tickfont=dict(color="#f6f1ea", size=13),
+        ),
+    )
+    return fig
+
+
+def _dark_axes(fig: go.Figure, height: int = 280) -> go.Figure:
+    fig.update_layout(
+        height=height,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color="#f6f1ea", size=13),
+        margin=dict(l=8, r=8, t=8, b=8),
+        showlegend=True,
+        legend=dict(orientation="h", y=1.12, font=dict(color="#f6f1ea")),
+    )
+    fig.update_xaxes(showgrid=False, automargin=True, tickfont=dict(color="#f6f1ea", size=14), title=None)
+    fig.update_yaxes(gridcolor="#4a433c", automargin=True, tickfont=dict(color="#f6f1ea", size=14), title=None)
+    return fig
+
+
+def create_hop_bars(steps: list[dict], empty: str) -> go.Figure:
+    """One bar per hop. Used for backward and forward, which walk opposite directions."""
+    fig = go.Figure()
+    if not steps:
+        fig.update_layout(height=80, paper_bgcolor="rgba(0,0,0,0)", annotations=[
+            dict(text=empty, showarrow=False, font=dict(color="#f6f1ea", size=14), xref="paper", yref="paper", x=0.5, y=0.5)
+        ])
+        return fig
+    labels = [
+        f"{step['from_operator']} → {step['to_operator']}"
+        + (f"  {step['unit']}" if step.get("unit") else "")
+        for step in steps
+    ]
+    values = [int(step["quantity"]) for step in steps]
+    fig.add_trace(go.Bar(
+        y=labels,
+        x=values,
+        orientation="h",
+        marker_color="#7fd4cf",
+        text=[f"{value:,}" for value in values],
+        textposition="outside",
+        textfont=dict(color="#f6f1ea", size=13),
+        hovertemplate="%{y}<br>%{x:,}<extra></extra>",
+        showlegend=False,
+    ))
+    fig = _dark_axes(fig, height=max(180, 64 * len(steps)))
+    fig.update_layout(showlegend=False, margin=dict(l=8, r=48, t=12, b=12))
+    fig.update_xaxes(range=[0, max(values) * 1.35])
+    return fig
+
+
+def create_share_pie(pairs: list[tuple], title: str, selected: str = "") -> go.Figure:
+    """One pie. Each slice is a hashtag's share of the result."""
+    palette = [
+        "#0f766e", "#b45309", "#0369a1", "#7c3aed", "#be123c",
+        "#15803d", "#a16207", "#4338ca", "#0e7490", "#c2410c",
+        "#4d7c0f", "#9f1239", "#1d4ed8", "#6d28d9", "#047857",
+        "#92400e", "#075985", "#5b21b6", "#9a3412", "#3f6212",
+    ]
+    fig = go.Figure()
+    labels = [f"#{name}" for name, _qty in pairs]
+    values = [int(qty) for _name, qty in pairs]
+    pull = [0.08 if selected and name == selected else 0 for name, _qty in pairs]
+    colors = [palette[index % len(palette)] for index in range(len(pairs))]
+    if pairs:
+        fig.add_trace(go.Pie(
+            labels=labels,
+            values=values,
+            sort=False,
+            direction="clockwise",
+            pull=pull,
+            marker=dict(colors=colors, line=dict(color="#1c1917", width=2)),
+            textinfo="percent",
+            textfont=dict(color="#f6f1ea", size=13),
+            hovertemplate="%{label}<br>%{value:,} events<br>%{percent}<extra></extra>",
+        ))
+    fig.update_layout(
+        title=dict(text=title, font=dict(size=18, color="#f6f1ea"), x=0, xanchor="left"),
+        height=420,
+        paper_bgcolor="#1c1917",
+        plot_bgcolor="#1c1917",
+        font=dict(color="#f6f1ea", size=13),
+        margin=dict(l=16, r=16, t=52, b=16),
+        legend=dict(font=dict(color="#f6f1ea", size=12)),
+        showlegend=True,
+    )
+    return fig
+
+
+def create_flow_sankey(edges: list[dict]) -> go.Figure:
+    """Quantity moving along the whole chain."""
+    nodes = []
+    for edge in edges:
+        for name in (edge["from"], edge["to"]):
+            if name not in nodes:
+                nodes.append(name)
+    index = {name: pos for pos, name in enumerate(nodes)}
+    fig = go.Figure(go.Sankey(
+        arrangement="snap",
+        node=dict(
+            label=nodes,
+            color=["#134e4a"] * len(nodes),
+            line=dict(color="#f6f1ea", width=1),
+            pad=28,
+            thickness=16,
+        ),
+        link=dict(
+            source=[index[edge["from"]] for edge in edges],
+            target=[index[edge["to"]] for edge in edges],
+            value=[max(int(edge["quantity"]), 0) for edge in edges],
+            color="rgba(232, 196, 122, 0.85)",
+        ),
+    ))
+    fig.update_layout(
+        height=260,
+        font=dict(color="#f6f1ea", size=14),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        margin=dict(l=8, r=8, t=8, b=8),
+    )
+    return fig
+
+
+def create_version_bars(edges: list[dict], first: str, second: str) -> go.Figure:
+    """Two bars per hop: the first window and the window it is compared with."""
+    labels = [f"{edge['from']} → {edge['to']}" for edge in edges]
+    before = [int(edge["quantity"]) for edge in edges]
+    after = [int(edge.get("compare") or 0) for edge in edges]
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        name=first, x=labels, y=before, marker_color="#7fd4cf",
+        text=[f"{value:,}" for value in before], textposition="outside",
+        textfont=dict(color="#f6f1ea"),
+    ))
+    fig.add_trace(go.Bar(
+        name=second, x=labels, y=after, marker_color="#e7c07b",
+        text=[f"{value:,}" for value in after], textposition="outside",
+        textfont=dict(color="#f6f1ea"),
+    ))
+    top = max(before + after + [1])
+    fig = _dark_axes(fig, height=320)
+    fig.update_layout(barmode="group", margin=dict(l=12, r=16, t=40, b=72))
+    fig.update_xaxes(tickangle=-25)
+    fig.update_yaxes(range=[0, top * 1.35])
+    return fig
+
+
+def create_operator_path_chart(edges_df: pd.DataFrame, via: str = "") -> go.Figure:
+    """Horizontal operator path. Edge labels are the quantities carried."""
+    nodes = []
+    for _, row in edges_df.iterrows():
+        for name in (row["source_vertex"], row["target_vertex"]):
+            if name not in nodes:
+                nodes.append(name)
+    if not nodes:
+        fig = go.Figure()
+        fig.update_layout(title="No path", height=280)
+        return fig
+
+    pos = {name: index for index, name in enumerate(nodes)}
+    fig = go.Figure()
+    for _, row in edges_df.iterrows():
+        x0 = pos[row["source_vertex"]]
+        x1 = pos[row["target_vertex"]]
+        quantity = int(row["total_quantity"])
+        fig.add_trace(
+            go.Scatter(
+                x=[x0, x1],
+                y=[0, 0],
+                mode="lines",
+                line=dict(width=3, color="#94a3b8"),
+                hoverinfo="text",
+                hovertext=f"{row['source_vertex']} → {row['target_vertex']}: {quantity}",
+                showlegend=False,
+            )
+        )
+        fig.add_annotation(
+            x=(x0 + x1) / 2,
+            y=0.22,
+            text=str(quantity),
+            showarrow=False,
+            font=dict(color="#e2e8f0", size=13),
+        )
+    fig.add_trace(
+        go.Scatter(
+            x=list(pos.values()),
+            y=[0] * len(nodes),
+            mode="markers+text",
+            text=nodes,
+            textposition="bottom center",
+            textfont=dict(size=13, color="#e2e8f0"),
+            marker=dict(
+                size=32,
+                color=["#ffe566" if name == via else "#3b82f6" for name in nodes],
+                line=dict(width=2, color="white"),
+            ),
+            hoverinfo="skip",
+            showlegend=False,
+        )
+    )
+    fig.update_layout(
+        title="Operator path",
+        height=280,
+        showlegend=False,
+        margin=dict(l=20, r=20, t=50, b=40),
+        xaxis=dict(
+            showgrid=False,
+            zeroline=False,
+            showticklabels=False,
+            range=[-0.45, max(len(nodes) - 1, 1) + 0.45],
+        ),
+        yaxis=dict(showgrid=False, zeroline=False, showticklabels=False, range=[-0.7, 0.7]),
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+    )
+    return fig
+
 
 def create_tin_network_chart(
     vertices: list,

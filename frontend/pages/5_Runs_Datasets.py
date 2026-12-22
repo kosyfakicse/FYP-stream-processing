@@ -14,9 +14,9 @@ from components.api_client import (
 )
 from components.page_setup import init_page
 
-init_page("Runs & Datasets")
+init_page("Runs and datasets")
 
-st.title("Runs & Datasets")
+st.title("Runs and datasets")
 st.markdown("Stored pipeline runs and uploaded datasets.")
 
 
@@ -80,109 +80,121 @@ def window_count(run):
 try:
     runs = get_runs()
 except requests.RequestException as exc:
-    st.error(f"Could not reach the API. Is the backend running?\n\n{error_text(exc)}")
+    st.error(
+        f"Could not reach the API. Is the backend running?\n\n{error_text(exc)}",
+        title="API unavailable",
+    )
     st.stop()
 
-st.subheader("Runs")
-
-if not runs:
-    st.info("No runs yet. Go to Insert Data to upload a dataset and start one.")
-else:
-    run_rows = []
-    for run in runs:
-        finished = run.get("finishedAt")
-        run_rows.append({
-            "Run ID": run.get("runId"),
-            "Dataset": run.get("dataset"),
-            "Started": clock(run.get("startedAt")),
-            "Duration": duration_text(run.get("startedAt"), finished),
-            "Status": "Finished" if finished else "Failed or unfinished",
-            "Windows": window_count(run),
-        })
-    st.dataframe(pd.DataFrame(run_rows), use_container_width=True, hide_index=True)
-
-    run_ids = [run["runId"] for run in runs]
-    current = st.session_state.get("latest_run_id")
-    chosen_run = st.selectbox(
-        "Select a run for Query",
-        options=run_ids,
-        index=run_ids.index(current) if current in run_ids else 0,
-    )
-    if st.button("Use this run"):
-        st.session_state.latest_run_id = chosen_run
-    if st.session_state.get("latest_run_id"):
-        st.caption(
-            f"Selected run: {st.session_state.latest_run_id}. "
-            "Query uses this as its default run."
+with st.container(border=True):
+    st.subheader("Runs")
+    if not runs:
+        st.info("No runs yet. Go to Insert data to upload a dataset and start one.")
+    else:
+        run_rows = []
+        for run in runs:
+            finished = run.get("finishedAt")
+            run_rows.append({
+                "Run ID": run.get("runId"),
+                "Dataset": run.get("dataset"),
+                "Started": clock(run.get("startedAt")),
+                "Duration": duration_text(run.get("startedAt"), finished),
+                "Status": "Finished" if finished else "Failed or unfinished",
+                "Windows": window_count(run),
+            })
+        st.dataframe(
+            pd.DataFrame(run_rows),
+            hide_index=True,
+            alt="Stored pipeline runs",
         )
 
-st.markdown("---")
-st.subheader("Datasets")
-st.caption(
-    "Deleting a dataset removes the file only. "
-    "Runs that already finished keep their window results, but Run again for that id will fail."
-)
+        run_ids = [run["runId"] for run in runs]
+        current = st.session_state.get("latest_run_id")
+        chosen_run = st.selectbox(
+            "Run for query",
+            options=run_ids,
+            index=run_ids.index(current) if current in run_ids else 0,
+        )
+        if st.button("Use this run"):
+            st.session_state.latest_run_id = chosen_run
+        if st.session_state.get("latest_run_id"):
+            st.markdown(
+                f"Selected run: {st.session_state.latest_run_id}. "
+                "Query uses this as its default run."
+            )
 
 try:
     datasets = get_datasets()
 except requests.RequestException as exc:
-    st.error(f"Could not load datasets.\n\n{error_text(exc)}")
+    st.error(f"Could not load datasets.\n\n{error_text(exc)}", title="Datasets failed to load")
     st.stop()
 
-if not datasets:
-    st.info("No datasets yet. Go to Insert Data to upload one.")
-    st.stop()
+with st.container(border=True):
+    st.subheader("Datasets")
+    st.markdown(
+        "Deleting a dataset removes the file only. "
+        "Runs that already finished keep their window results, but Run again for that id will fail."
+    )
 
-dataset_rows = []
-for dataset in datasets:
-    dataset_rows.append({
-        "Dataset ID": dataset.get("datasetId"),
-        "File name": dataset.get("originalName"),
-        "Uploaded": clock(dataset.get("uploadedAt")),
-        "Size": size_text(dataset.get("sizeBytes")),
-        "Rows": dataset.get("rowCount"),
-    })
-st.dataframe(pd.DataFrame(dataset_rows), use_container_width=True, hide_index=True)
+    if not datasets:
+        st.info("No datasets yet. Go to Insert data to upload one.")
+        st.stop()
 
-dataset_ids = [dataset["datasetId"] for dataset in datasets]
-names = {
-    dataset["datasetId"]: dataset.get("originalName") or dataset["datasetId"]
-    for dataset in datasets
-}
-picked = st.selectbox(
-    "Dataset",
-    options=dataset_ids,
-    format_func=lambda dataset_id: f"{names[dataset_id]}  ({dataset_id})",
-)
+    dataset_rows = []
+    for dataset in datasets:
+        dataset_rows.append({
+            "Dataset ID": dataset.get("datasetId"),
+            "File name": dataset.get("originalName"),
+            "Uploaded": clock(dataset.get("uploadedAt")),
+            "Size": size_text(dataset.get("sizeBytes")),
+            "Rows": dataset.get("rowCount"),
+        })
+    st.dataframe(
+        pd.DataFrame(dataset_rows),
+        hide_index=True,
+        alt="Uploaded datasets",
+    )
 
-run_col, download_col, delete_col = st.columns(3)
-with run_col:
-    if st.button("Run again", type="primary"):
-        try:
-            with st.spinner("Running the pipeline..."):
-                new_run_id = start_run(picked)
-            st.session_state.latest_run_id = new_run_id
-            st.session_state.confirm_delete_id = None
-            st.success(f"Pipeline finished. Run ID: {new_run_id}")
-            st.rerun()
-        except requests.RequestException as exc:
-            st.error(error_text(exc))
+    dataset_ids = [dataset["datasetId"] for dataset in datasets]
+    names = {
+        dataset["datasetId"]: dataset.get("originalName") or dataset["datasetId"]
+        for dataset in datasets
+    }
+    picked = st.selectbox(
+        "Dataset",
+        options=dataset_ids,
+        format_func=lambda dataset_id: f"{names[dataset_id]} ({dataset_id})",
+    )
 
-with download_col:
-    csv_path = dataset_file(picked)
-    if csv_path.is_file():
-        download_name = names[picked]
-        if not str(download_name).lower().endswith(".csv"):
-            download_name = f"{download_name}.csv"
-        st.download_button(
-            "Download dataset",
-            data=csv_path.read_bytes(),
-            file_name=download_name,
-            mime="text/csv",
-        )
-    else:
-        st.caption("This file is no longer on disk.")
+    run_col, download_col, delete_col = st.columns(3)
+    with run_col:
+        if st.button("Run again", type="primary", width="stretch"):
+            try:
+                with st.spinner("Running the pipeline..."):
+                    new_run_id = start_run(picked)
+                st.session_state.latest_run_id = new_run_id
+                st.session_state.confirm_delete_id = None
+                st.success(f"Pipeline finished. Run ID: {new_run_id}")
+                st.rerun()
+            except requests.RequestException as exc:
+                st.error(error_text(exc))
 
-with delete_col:
-    if st.button("Delete dataset"):
-        st.session_state.confirm_delete_id = picked
+    with download_col:
+        csv_path = dataset_file(picked)
+        if csv_path.is_file():
+            download_name = names[picked]
+            if not str(download_name).lower().endswith(".csv"):
+                download_name = f"{download_name}.csv"
+            st.download_button(
+                "Download dataset",
+                data=csv_path.read_bytes(),
+                file_name=download_name,
+                mime="text/csv",
+                width="stretch",
+            )
+        else:
+            st.markdown("This file is no longer on disk.")
+
+    with delete_col:
+        if st.button("Delete dataset", width="stretch"):
+            st.session_state.confirm_delete_id = picked
