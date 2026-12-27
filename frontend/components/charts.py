@@ -848,3 +848,175 @@ def create_version_comparison_chart(
         legend=dict(orientation="h", yanchor="bottom", y=-0.25),
     )
     return fig
+
+
+def query_sankey_spec(links: list[dict], highlight: str | None = None) -> dict:
+    """Sankey of operator hops. Uses the app theme; no custom palette."""
+    nodes = []
+    for link in links:
+        for name in (link["from"], link["to"]):
+            if name not in nodes:
+                nodes.append(name)
+    series_links = []
+    for link in links:
+        quantity = max(int(link.get("quantity") or 0), 0)
+        series_links.append(
+            {"source": link["from"], "target": link["to"], "value": quantity or 1}
+        )
+    return {
+        "tooltip": {"trigger": "item"},
+        "series": [{
+            "type": "sankey",
+            "emphasis": {"focus": "adjacency"},
+            "nodeAlign": "justify",
+            "data": [{"name": name} for name in nodes],
+            "links": series_links,
+            "lineStyle": {"curveness": 0.5},
+            "label": {"fontSize": 13},
+        }],
+    }
+
+
+def query_line_spec(series: list[dict], highlight: str | None = None) -> dict:
+    frame = pd.DataFrame({
+        "Window": [row["name"] for row in series],
+        "Events": [int(row["quantity"]) for row in series],
+    })
+    line = {"type": "line", "encode": {"x": "Window", "y": "Events"}, "smooth": False}
+    if highlight:
+        match = next((row for row in series if row["name"] == highlight), None)
+        if match:
+            line["markPoint"] = {
+                "data": [{
+                    "name": highlight,
+                    "coord": [highlight, int(match["quantity"])],
+                    "value": int(match["quantity"]),
+                }],
+            }
+            line["markLine"] = {
+                "symbol": "none",
+                "data": [{"xAxis": highlight}],
+                "label": {"formatter": highlight},
+            }
+    return {
+        "tooltip": {"trigger": "axis"},
+        "dataset": {"source": frame},
+        "xAxis": {"type": "category"},
+        "yAxis": {"type": "value", "minInterval": 1},
+        "series": [line],
+    }
+
+
+def tin_network_node_ids(vertices: list, ordered_ids: list[str]) -> list[str]:
+    """Node order drawn on the graph: stored chain first, then any leftover ids."""
+    by_id = {vertex.get("vertexId"): vertex for vertex in vertices if vertex.get("vertexId")}
+    ids = [vid for vid in ordered_ids if vid in by_id]
+    for vid in by_id:
+        if vid not in ids:
+            ids.append(vid)
+    return ids
+
+
+def tin_network_links(vertices: list, edges: list) -> list:
+    """Edges whose both ends are present on the graph."""
+    by_id = {vertex.get("vertexId") for vertex in vertices if vertex.get("vertexId")}
+    return [
+        edge
+        for edge in edges
+        if edge.get("sourceVertex") in by_id and edge.get("targetVertex") in by_id
+    ]
+
+
+def tin_network_spec(
+    vertices: list,
+    edges: list,
+    ordered_ids: list[str],
+    highlighted: set | None = None,
+    highlighted_edges: set | None = None,
+) -> dict:
+    """Directed operator graph. Nodes sit left to right in stored chain order."""
+    highlighted = highlighted or set()
+    highlighted_edges = highlighted_edges or set()
+    by_id = {vertex.get("vertexId"): vertex for vertex in vertices if vertex.get("vertexId")}
+    ids = tin_network_node_ids(vertices, ordered_ids)
+
+    count = max(len(ids), 1)
+    nodes = []
+    for index, vid in enumerate(ids):
+        vertex = by_id[vid]
+        lit = vid in highlighted
+        nodes.append({
+            "name": vid,
+            "x": 80 + index * (520 / max(count - 1, 1)),
+            "y": 180,
+            "symbolSize": 62 if lit else 54,
+            "value": vertex.get("vertexType") or "",
+            "itemStyle": {
+                "color": "#0f6e6b" if lit else "#1a1f27",
+                "borderColor": "#3d9b97" if lit else "#9aa3ad",
+                "borderWidth": 3 if lit else 1.5,
+            },
+            "label": {"color": "#f6f1ea", "fontSize": 14, "fontWeight": 600},
+        })
+
+    links = []
+    for edge in tin_network_links(vertices, edges):
+        src = edge.get("sourceVertex")
+        tgt = edge.get("targetVertex")
+        lit = (src, tgt) in highlighted_edges
+        links.append({
+            "source": src,
+            "target": tgt,
+            "lineStyle": {
+                "color": "#3d9b97" if lit else "#64748b",
+                "width": 3 if lit else 1.6,
+                "curveness": 0,
+            },
+        })
+
+    return {
+        "tooltip": {"trigger": "item"},
+        "series": [{
+            "type": "graph",
+            "layout": "none",
+            "roam": False,
+            "selectedMode": "single",
+            "symbol": "circle",
+            "edgeSymbol": ["none", "arrow"],
+            "edgeSymbolSize": 12,
+            "label": {"show": True, "position": "inside"},
+            "emphasis": {"focus": "adjacency"},
+            "data": nodes,
+            "links": links,
+            "lineStyle": {"color": "#64748b", "width": 1.6},
+        }],
+    }
+
+
+def query_bar_spec(series: list[dict], highlight: str | None = None) -> dict:
+    frame = pd.DataFrame({
+        "Vertex": [row["name"] for row in series],
+        "Change": [int(row["quantity"]) for row in series],
+    })
+    bar = {"type": "bar", "encode": {"x": "Vertex", "y": "Change"}}
+    spec = {
+        "tooltip": {"trigger": "axis"},
+        "dataset": {"source": frame},
+        "xAxis": {"type": "category"},
+        "yAxis": {"type": "value"},
+        "series": [bar],
+    }
+    if highlight:
+        spec["series"] = [{
+            "type": "bar",
+            "data": [
+                {
+                    "value": int(row["quantity"]),
+                    "itemStyle": {"opacity": 1 if row["name"] == highlight else 0.22},
+                }
+                for row in series
+            ],
+        }]
+        spec["xAxis"] = {"type": "category", "data": [row["name"] for row in series]}
+        spec.pop("dataset", None)
+    return spec

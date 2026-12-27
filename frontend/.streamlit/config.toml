@@ -68,5 +68,6 @@ textColor = "#f6f1ea"
 borderColor = "#2f3a40"
 primaryColor = "#0f6e6b"
 linkColor = "#3d9b97"
-paddingTop = "0.5rem"
+headingFontSizes = ["28px", "22px", "18px", "16px", "16px", "16px"]
+paddingTop = "1rem"
 paddingBottom = "1.25rem"

@@ -6,6 +6,24 @@ from dotenv import load_dotenv
 load_dotenv()
 BACKEND_API_URL = os.getenv("BACKEND_API_URL", "http://localhost:8000")
 
+NAV_SECTIONS = (
+    (
+        "Results",
+        (
+            ("Overview", "app.py", "nav_overview"),
+            ("Query", "pages/2_Query.py", "nav_query"),
+            ("TIN network", "pages/3_TIN_Network.py", "nav_tin"),
+        ),
+    ),
+    (
+        "Data",
+        (
+            ("Insert data", "pages/4_Insert_Data.py", "nav_insert"),
+            ("Runs and datasets", "pages/5_Runs_Datasets.py", "nav_runs"),
+        ),
+    ),
+)
+
 
 def check_api_connection() -> bool:
     try:
@@ -17,46 +35,30 @@ def check_api_connection() -> bool:
 
 def render_sidebar():
     with st.sidebar:
-        st.markdown("**TIN provenance**")
-
-        st.markdown("**Results**")
-        st.page_link(
-            "app.py",
-            label="Overview",
-            help="Latest run totals, top hashtags, and recent windows.",
-            width="stretch",
+        st.html(
+            """
+            <style>
+            .st-key-nav_overview p,
+            .st-key-nav_query p,
+            .st-key-nav_tin p,
+            .st-key-nav_insert p,
+            .st-key-nav_runs p {
+                font-size: 18px;
+                font-weight: 500;
+            }
+            </style>
+            """
         )
-        st.page_link(
-            "pages/2_Query.py",
-            label="Query",
-            help="Ask where events came from, where they went, and what changed.",
-            width="stretch",
-        )
-        st.page_link(
-            "pages/3_TIN_Network.py",
-            label="TIN network",
-            help="Vertices, edges, states, and interactions for one run.",
-            width="stretch",
-        )
-
-        st.markdown("**Data**")
-        st.page_link(
-            "pages/4_Insert_Data.py",
-            label="Insert data",
-            help="Upload or generate a CSV and start a pipeline run.",
-            width="stretch",
-        )
-        st.page_link(
-            "pages/5_Runs_Datasets.py",
-            label="Runs and datasets",
-            help="List stored runs and datasets, then pick a run for Query.",
-            width="stretch",
-        )
+        st.markdown("## TIN provenance")
+        for section, items in NAV_SECTIONS:
+            st.markdown(f"### {section}")
+            for label, path, key in items:
+                with st.container(key=key):
+                    st.page_link(path, label=label, width="stretch")
 
         st.space("small")
         if check_api_connection():
             st.badge("API online", color="green")
         else:
             st.badge("API offline", color="red")
-
-        st.markdown("Leo and Vincent")
+        st.caption("Leo and Vincent")

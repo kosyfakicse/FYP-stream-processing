@@ -2,6 +2,7 @@
 
 The page draws one pipeline. This module decides the sentence, which edges
 light up, and the quantity printed on each node. Numbers come from QueryEngine.
+The Query page also builds the Figma-style dashboard from `dashboard()`.
 """
 
 from typing import Optional
@@ -224,6 +225,290 @@ def user_shares(windows, category: Optional[str], time_ms) -> list[dict]:
     ]
 
 
+def _share(part: int, total: int) -> float:
+    return (part / total) if total else 0.0
+
+
+def _pct(part: int, total: int) -> str:
+    return f"{round(100 * _share(part, total))}%"
+
+
+def _ranked(rows: list[dict], key: str = "quantity") -> list[dict]:
+    return sorted(rows, key=lambda row: (-abs(int(row.get(key) or 0)), str(row.get("name") or "")))
+
+
+def previous_time(times: list[int], time_ms) -> Optional[int]:
+    ordered = [int(item) for item in times]
+    if int(time_ms) not in ordered:
+        return ordered[-2] if len(ordered) > 1 else None
+    index = ordered.index(int(time_ms))
+    if index > 0:
+        return ordered[index - 1]
+    if len(ordered) > 1:
+        return ordered[1]
+    return None
+
+
+def dashboard(engine, mode: str, vertex: str, category: Optional[str], time_ms, times, label) -> dict:
+    """Headline, metrics, chart data, and table rows for one Figma-style query view."""
+    when = label(time_ms)
+    tag = category or "all categories"
+    if mode == "forward":
+        return _forward_dashboard(engine, vertex, category, time_ms, when, tag)
+    if mode == "temporal":
+        return _temporal_dashboard(engine, vertex, category, time_ms, times, label, when, tag)
+    if mode == "flow":
+        return _flow_dashboard(engine, vertex, category, time_ms, when, tag)
+    if mode == "version":
+        return _version_dashboard(engine, vertex, category, time_ms, times, label, when, tag)
+    return _backward_dashboard(engine, vertex, category, time_ms, when, tag)
+
+
+def _backward_dashboard(engine, vertex, category, time_ms, when, tag) -> dict:
+    incoming = engine._incoming(vertex, category, time_ms)
+    total = sum(qty for _, qty in incoming)
+    rows = _ranked([
+        {"name": src, "quantity": int(qty), "share": _share(int(qty), total)}
+        for src, qty in incoming
+    ])
+    top = rows[0] if rows else None
+    if top:
+        headline = f"{top['name']} is the largest source"
+        detail = f"{top['quantity']:,} of {total:,} incoming events at {vertex} came from {top['name']}."
+    else:
+        headline = f"No incoming events at {vertex}"
+        detail = f"Nothing arrived at {vertex} during {when} for {tag}."
+    return {
+        "headline": headline,
+        "detail": detail,
+        "metrics": [
+            ("Incoming events", f"{total:,}"),
+            ("Source vertices", f"{len(rows):,}"),
+            ("Top source share", _pct(top["quantity"], total) if top else "0%"),
+        ],
+        "chart": "sankey",
+        "chart_title": "Incoming flow",
+        "chart_note": "Line width shows event count",
+        "caption": f"Events that arrived at {vertex} during {when}, grouped by upstream vertex.",
+        "left_label": "Upstream",
+        "right_label": "Selected vertex",
+        "links": [{"from": row["name"], "to": vertex, "quantity": row["quantity"]} for row in rows],
+        "breakdown_title": "Vertex breakdown",
+        "breakdown_note": "Click a row to focus the chart on it. Click again to clear.",
+        "rows": rows,
+        "table": [
+            {"Vertex": row["name"], "Events": row["quantity"], "Share": _pct(row["quantity"], total)}
+            for row in rows
+        ],
+        "value_key": "quantity",
+    }
+
+
+def _forward_dashboard(engine, vertex, category, time_ms, when, tag) -> dict:
+    outgoing = engine._outgoing(vertex, category, time_ms)
+    total = sum(qty for _, qty in outgoing)
+    rows = _ranked([
+        {"name": dst, "quantity": int(qty), "share": _share(int(qty), total)}
+        for dst, qty in outgoing
+    ])
+    top = rows[0] if rows else None
+    if top:
+        headline = f"{top['name']} is the top destination"
+        detail = f"{top['quantity']:,} of {total:,} outgoing events from {vertex} went to {top['name']}."
+    else:
+        headline = f"No outgoing events from {vertex}"
+        detail = f"Nothing left {vertex} during {when} for {tag}."
+    return {
+        "headline": headline,
+        "detail": detail,
+        "metrics": [
+            ("Outgoing events", f"{total:,}"),
+            ("Destinations", f"{len(rows):,}"),
+            ("Top destination share", _pct(top["quantity"], total) if top else "0%"),
+        ],
+        "chart": "sankey",
+        "chart_title": "Outgoing flow",
+        "chart_note": "Line width shows event count",
+        "caption": f"Events that left {vertex} during {when}, grouped by downstream vertex.",
+        "left_label": "Selected vertex",
+        "right_label": "Downstream",
+        "links": [{"from": vertex, "to": row["name"], "quantity": row["quantity"]} for row in rows],
+        "breakdown_title": "Vertex breakdown",
+        "breakdown_note": "Click a row to focus the chart on it. Click again to clear.",
+        "rows": rows,
+        "table": [
+            {"Vertex": row["name"], "Events": row["quantity"], "Share": _pct(row["quantity"], total)}
+            for row in rows
+        ],
+        "value_key": "quantity",
+    }
+
+
+def _temporal_dashboard(engine, vertex, category, time_ms, times, label, when, tag) -> dict:
+    series = []
+    for item in times:
+        if int(item) > int(time_ms):
+            continue
+        series.append({
+            "name": label(item),
+            "time": int(item),
+            "quantity": int(engine.quantity_at(vertex, category, item) or 0),
+        })
+    total = sum(row["quantity"] for row in series)
+    peak = max(series, key=lambda row: row["quantity"]) if series else None
+    here = next((row["quantity"] for row in series if row["time"] == int(time_ms)), 0)
+    previous = series[-2]["quantity"] if len(series) > 1 else None
+    if previous is None:
+        detail = f"{here:,} events reached {vertex} in {when} for {tag}."
+    else:
+        delta = here - previous
+        detail = (
+            f"Event count for {vertex} changed by {delta:+,} compared with {series[-2]['name']}."
+        )
+    return {
+        "headline": f"{here:,} events in {when}",
+        "detail": detail,
+        "metrics": [
+            ("Events in view", f"{total:,}"),
+            ("Windows in view", f"{len(series):,}"),
+            ("Peak window count", f"{peak['quantity']:,}" if peak else "0"),
+        ],
+        "chart": "line",
+        "chart_title": "Event timeline",
+        "chart_note": "Events",
+        "caption": f"Events involving {vertex} in each window through {when}.",
+        "series": series,
+        "breakdown_title": "Window breakdown",
+        "breakdown_note": "Click a window to mark it on the timeline. Click again to clear.",
+        "rows": [{"name": row["name"], "quantity": row["quantity"], "share": _share(row["quantity"], total)} for row in series],
+        "table": [{"Window": row["name"], "Events": row["quantity"]} for row in series],
+        "value_key": "quantity",
+        "links": [],
+    }
+
+
+def _flow_dashboard(engine, vertex, category, time_ms, when, tag) -> dict:
+    operators = engine.list_operators()
+    source = operators[0] if operators else vertex
+    sink = operators[-1] if operators else vertex
+    route = engine._route(source, sink)
+    if vertex not in route:
+        route = operators
+    links = []
+    hop_qty = []
+    for left, right in zip(route, route[1:]):
+        quantity = int(engine._edge_total(left, right, category, time_ms, time_ms) or 0)
+        links.append({"from": left, "to": right, "quantity": quantity})
+        hop_qty.append(quantity)
+    through = min(hop_qty) if hop_qty else int(engine.quantity_at(vertex, category, time_ms) or 0)
+    path_name = " → ".join(route) if route else vertex
+    rows = [{"name": path_name, "quantity": through, "share": 1.0 if through else 0.0}]
+    return {
+        "headline": f"{through:,} events passed through {vertex}",
+        "detail": f"The path was {path_name}, with {through:,} events.",
+        "metrics": [
+            ("Through vertex", f"{through:,}"),
+            ("Distinct paths", "1" if route else "0"),
+            ("Top path share", "100%" if through else "0%"),
+        ],
+        "chart": "sankey",
+        "chart_title": "Path through vertex",
+        "chart_note": f"{through:,} events",
+        "caption": f"Paths with {vertex} as an intermediate vertex during {when}.",
+        "left_label": "Upstream",
+        "right_label": "Downstream",
+        "links": links,
+        "breakdown_title": "Path breakdown",
+        "breakdown_note": "Click a row to focus the chart on it. Click again to clear.",
+        "rows": rows,
+        "table": [{"Path": path_name, "Events": through, "Share": "100%" if through else "0%"}],
+        "value_key": "quantity",
+        "focus": vertex,
+    }
+
+
+def _version_dashboard(engine, vertex, category, time_ms, times, label, when, tag) -> dict:
+    compare_ms = previous_time(times, time_ms)
+    if compare_ms is None:
+        return {
+            "headline": "Nothing to compare",
+            "detail": f"This run has one window for {tag}, so there is nothing to compare.",
+            "metrics": [("Net change", "0"), ("Vertices up", "0"), ("Vertices down", "0")],
+            "chart": "bar",
+            "chart_title": "Change by vertex",
+            "chart_note": "Event count change",
+            "caption": "Change needs two windows.",
+            "rows": [],
+            "table": [],
+            "series": [],
+            "links": [],
+            "value_key": "change",
+            "breakdown_title": "Vertex breakdown",
+            "breakdown_note": "Click a vertex to highlight its bar. Click again to clear.",
+        }
+    before = label(compare_ms)
+    neighbors = {}
+    for src, qty in engine._incoming(vertex, category, time_ms):
+        neighbors.setdefault(src, {"after": 0, "before": 0})
+        neighbors[src]["after"] += int(qty)
+    for src, qty in engine._incoming(vertex, category, compare_ms):
+        neighbors.setdefault(src, {"after": 0, "before": 0})
+        neighbors[src]["before"] += int(qty)
+    for dst, qty in engine._outgoing(vertex, category, time_ms):
+        neighbors.setdefault(dst, {"after": 0, "before": 0})
+        neighbors[dst]["after"] += int(qty)
+    for dst, qty in engine._outgoing(vertex, category, compare_ms):
+        neighbors.setdefault(dst, {"after": 0, "before": 0})
+        neighbors[dst]["before"] += int(qty)
+    rows = _ranked([
+        {
+            "name": name,
+            "change": values["after"] - values["before"],
+            "quantity": values["after"] - values["before"],
+            "before": values["before"],
+            "after": values["after"],
+        }
+        for name, values in neighbors.items()
+    ], key="change")
+    net = sum(row["change"] for row in rows)
+    up = sum(1 for row in rows if row["change"] > 0)
+    down = sum(1 for row in rows if row["change"] < 0)
+    top = rows[0] if rows else None
+    if top:
+        headline = f"{top['name']} had the largest change"
+        detail = (
+            f"Comparing {when} with {before} for vertices connected to {vertex}. "
+            f"{top['name']} changed by {top['change']:+,} events."
+        )
+    else:
+        headline = f"No neighbor change at {vertex}"
+        detail = f"No linked vertices changed between {before} and {when}."
+    return {
+        "headline": headline,
+        "detail": detail,
+        "metrics": [
+            ("Net change", f"{net:+,}"),
+            ("Vertices up", f"{up:,}"),
+            ("Vertices down", f"{down:,}"),
+        ],
+        "chart": "bar",
+        "chart_title": "Change by vertex",
+        "chart_note": "Event count change",
+        "caption": f"Change in events between {vertex} and its neighbors: {when} minus {before}.",
+        "series": [{"name": row["name"], "quantity": row["change"]} for row in rows],
+        "breakdown_title": "Vertex breakdown",
+        "breakdown_note": "Click a vertex to highlight its bar. Click again to clear.",
+        "rows": rows,
+        "table": [
+            {"Vertex": row["name"], "Event count change": f"{row['change']:+,}"}
+            for row in rows
+        ],
+        "value_key": "change",
+        "links": [],
+        "compare_ms": compare_ms,
+    }
+
+
 def _unit_note(edges, category: Optional[str]) -> str:
     tweets = sum(edge["quantity"] for edge in edges if edge.get("unit") == "tweets")
     first_events = next((edge for edge in edges if edge.get("unit") == "events"), None)
@@ -237,6 +522,6 @@ def _unit_note(edges, category: Optional[str]) -> str:
         )
     tag = tag_phrase(category)
     return (
-        f"K1 → M1 counts every tweet ({tweets:,}). "
+        f"The hops into the map count every tweet ({tweets:,}). "
         f"{tag} is {event_count:,} events on the later edges."
     )

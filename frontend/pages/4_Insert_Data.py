@@ -1,14 +1,13 @@
 import re
 import time
+
 import pandas as pd
 import requests
 import streamlit as st
+
 from components.api_client import upload_and_run
+from components.data_utils import generate_mock_tweets, validate_schema
 from components.page_setup import init_page
-from components.data_utils import (
-    validate_schema,
-    generate_mock_tweets,
-)
 
 init_page("Insert data")
 
@@ -41,20 +40,30 @@ if "dataset_filename" not in st.session_state:
 if "latest_run_id" not in st.session_state:
     st.session_state.latest_run_id = None
 
+st.session_state.setdefault("insert_method", "Upload file")
+
 st.title("Insert data")
 st.markdown("Put rows in, then run the pipeline. The file is what K1 reads.")
 
 with st.container(border=True):
     st.subheader("Rows")
-    tab1, tab2, tab3 = st.tabs([
-        "Upload file",
-        "Generate",
-        "Edit table",
-    ])
+    st.caption("Upload a CSV, generate sample rows, or edit the table.")
+    method = st.segmented_control(
+        "Prepare rows",
+        ["Upload file", "Generate", "Edit table"],
+        key="insert_method",
+        required=True,
+        label_visibility="collapsed",
+    )
 
-    with tab1:
-        col_dl, col_up = st.columns([1, 3], vertical_alignment="bottom")
-        with col_dl:
+    if method == "Upload file":
+        upload_col, sample_col = st.columns([3.2, 1], vertical_alignment="center")
+        with upload_col:
+            uploaded_file = st.file_uploader(
+                "CSV file. Required columns: user_id, text, timestamp",
+                type=["csv"],
+            )
+        with sample_col:
             sample_csv = (
                 "user_id,text,timestamp\n"
                 "user_1,#UST #DATA,1793844000000\n"
@@ -68,43 +77,36 @@ with st.container(border=True):
                 mime="text/csv",
                 width="stretch",
             )
-        with col_up:
-            uploaded_file = st.file_uploader(
-                "CSV file. Required columns: user_id, text, timestamp",
-                type=["csv"],
-            )
 
-            if uploaded_file is not None:
-                if not uploaded_file.name.lower().endswith(".csv"):
-                    st.error("Only .csv files are allowed.")
+        if uploaded_file is not None:
+            if not uploaded_file.name.lower().endswith(".csv"):
+                st.error("Only .csv files are allowed.")
+                if "prepared_df" in st.session_state:
+                    del st.session_state.prepared_df
+                st.stop()
+            try:
+                df_uploaded = pd.read_csv(uploaded_file)
+                is_valid, msg = validate_schema(df_uploaded)
+
+                if is_valid:
+                    clean_name = sanitize_csv_filename(uploaded_file.name)
+                    st.session_state.prepared_df = df_uploaded
+                    st.session_state.dataset_filename = clean_name
+                    st.session_state.is_file_valid = True
+                    st.success(f"{msg} Dataset name: {clean_name}.")
+                else:
+                    st.error(msg)
                     if "prepared_df" in st.session_state:
                         del st.session_state.prepared_df
                     st.stop()
-                else:
-                    try:
-                        df_uploaded = pd.read_csv(uploaded_file)
-                        is_valid, msg = validate_schema(df_uploaded)
+            except Exception as e:
+                st.error(f"Failed to read CSV file: {e}")
+                if "prepared_df" in st.session_state:
+                    del st.session_state.prepared_df
+                st.stop()
 
-                        if is_valid:
-                            clean_name = sanitize_csv_filename(uploaded_file.name)
-                            st.session_state.prepared_df = df_uploaded
-                            st.session_state.dataset_filename = clean_name
-                            st.session_state.is_file_valid = True
-                            st.success(f"{msg} Dataset name: {clean_name}.")
-                        else:
-                            st.error(msg)
-                            if "prepared_df" in st.session_state:
-                                del st.session_state.prepared_df
-                            st.stop()
-
-                    except Exception as e:
-                        st.error(f"Failed to read CSV file: {e}")
-                        if "prepared_df" in st.session_state:
-                            del st.session_state.prepared_df
-                        st.stop()
-
-    with tab2:
-        c1, c2, c3, c4 = st.columns(4)
+    elif method == "Generate":
+        c1, c2, c3, c4 = st.columns([1, 1, 1.6, 1.1])
         with c1:
             num_rows = st.number_input(
                 "Rows", min_value=5, max_value=10000, value=50, step=10
@@ -122,7 +124,7 @@ with st.container(border=True):
                 "Interval (ms)", min_value=100, max_value=60000, value=1200, step=100
             )
 
-        if st.button("Generate dataset"):
+        if st.button("Generate dataset", key="insert_generate"):
             tag_list = [t.strip() for t in raw_tags.split(",") if t.strip()]
             if not tag_list:
                 st.warning("Enter at least one hashtag.")
@@ -135,15 +137,15 @@ with st.container(border=True):
                 )
                 st.success(f"Generated {num_rows} rows.")
 
-    with tab3:
-        st.markdown("Edit a cell, add a row at the bottom, or select rows to delete.")
+    else:
+        st.caption("Edit a cell, add a row at the bottom, or select rows to delete.")
         edited_df = st.data_editor(
             st.session_state.prepared_df,
             num_rows="dynamic",
             key="custom_data_editor",
             alt="Rows to upload",
         )
-        if st.button("Apply changes"):
+        if st.button("Apply changes", key="insert_apply"):
             is_valid, msg = validate_schema(edited_df)
             if is_valid:
                 st.session_state.prepared_df = edited_df
@@ -164,23 +166,38 @@ if total_records > 1:
 else:
     time_span_str = "0.0 s"
 
-with st.container(border=True):
-    st.subheader("Preview")
-    with st.container(horizontal=True):
-        st.metric("Records", f"{total_records:,}", border=True)
-        st.metric("Users", f"{unique_users:,}", border=True)
-        st.metric("Time span", time_span_str, border=True)
-    st.dataframe(df_current, height=250, hide_index=True, alt="Dataset preview")
-
 safe_filename = sanitize_csv_filename(st.session_state.dataset_filename)
 
-with st.container(border=True):
-    st.subheader("Run")
-    st.markdown(f"Upload name: {safe_filename}")
-    st.markdown("K1 reads the file. S1 ingests that stream and passes it to M1.")
-    st.markdown("Chain: K1 → S1 → M1 → W1 → Sink")
+metric_cols = st.columns(3)
+with metric_cols[0]:
+    with st.container(border=True):
+        st.metric("Records", f"{total_records:,}")
+        st.caption("Rows ready to upload")
+with metric_cols[1]:
+    with st.container(border=True):
+        st.metric("Users", f"{unique_users:,}")
+        st.caption("Distinct users")
+with metric_cols[2]:
+    with st.container(border=True):
+        st.metric("Time span", time_span_str)
+        st.caption("First timestamp to last")
 
-    if st.button("Send and run", type="primary"):
+with st.container(border=True):
+    st.subheader("Preview")
+    st.caption("These rows will be sent to the pipeline.")
+    st.dataframe(df_current, height=250, hide_index=True, alt="Dataset preview")
+
+with st.container(border=True):
+    run_col, action_col = st.columns([1.8, 0.9], vertical_alignment="bottom")
+    with run_col:
+        st.subheader("Run")
+        st.caption(f"Upload name: {safe_filename}")
+        st.caption("K1 reads the file. After the run finishes, Query and TIN network show the stored chain.")
+        st.markdown("Target chain: K1 → S1 → M1 → W1 → Sink")
+    with action_col:
+        send = st.button("Send and run", type="primary", width="stretch", key="insert_send")
+
+    if send:
         is_valid, msg = validate_schema(df_current)
         if not is_valid:
             st.error(f"Validation failed: {msg}")
@@ -198,6 +215,8 @@ with st.container(border=True):
                 st.error(f"Backend API error: {e}")
 
     if st.session_state.get("latest_run_id"):
-        st.markdown(f"Latest run: {st.session_state.latest_run_id}")
-        if st.button("Open query"):
+        st.caption(f"Latest run: {st.session_state.latest_run_id}")
+        if st.button("Open query", key="insert_open_query"):
+            st.session_state.q_run = st.session_state.latest_run_id
+            st.session_state.query_handoff = True
             st.switch_page("pages/2_Query.py")

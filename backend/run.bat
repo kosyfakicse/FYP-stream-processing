@@ -29,8 +29,17 @@ cd /d "%~dp0"
 set "JAVA_HOME=C:\Program Files\Eclipse Adoptium\jdk-17.0.21.9-hotspot"
 set "PATH=%JAVA_HOME%\bin;%PATH%"
 
-set "MVNCMD=mvn"
-for /d %%d in ("%USERPROFILE%\.m2\wrapper\dists\apache-maven-3.9.9\*") do set "MVNCMD=%%~d\bin\mvn.cmd"
+rem Quoted `call "mvn"` / `call "mvn.cmd"` does not run Maven on this machine: PATH also
+rem has the Unix `bin\mvn` script, and cmd then skips `mvn.cmd`. A full path works.
+set "MVNCMD="
+for /d %%d in ("%USERPROFILE%\.m2\wrapper\dists\apache-maven-3.9.9\*") do if exist "%%~d\bin\mvn.cmd" set "MVNCMD=%%~d\bin\mvn.cmd"
+if not defined MVNCMD (
+  for /f "delims=" %%i in ('where mvn.cmd 2^>nul') do if not defined MVNCMD set "MVNCMD=%%i"
+)
+if not defined MVNCMD (
+  echo Maven was not found. Install Maven or put mvn.cmd on PATH.
+  exit /b 1
+)
 
 echo java:  %JAVA_HOME%
 echo maven: %MVNCMD%

@@ -19,20 +19,51 @@ class QueryEngine:
         self.edges = list(graph.get("edges") or [])
         self.states = list(graph.get("states") or [])
         self.interactions = list(graph.get("interactions") or [])
-        self.order = [
-            v.get("vertexId")
-            for v in sorted(
-                self.vertices,
-                key=lambda v: (
-                    _TYPE_ORDER.get(v.get("vertexType") or "", 99),
-                    v.get("vertexId") or "",
-                ),
-            )
-            if v.get("vertexId")
-        ]
+        self.order = self._chain_order()
 
     def list_operators(self) -> list[str]:
         return list(self.order)
+
+    def chain_label(self) -> str:
+        return " → ".join(self.order)
+
+    def _chain_order(self) -> list[str]:
+        """Walk the stored edges from the first operator to the last.
+
+        Type order alone would put two sources together, which is wrong once S1 sits
+        between K1 and M1. The graph from GET /runs/{runId}/graph is the source of truth.
+        """
+        ids = [v.get("vertexId") for v in self.vertices if v.get("vertexId")]
+        incoming = {vid: 0 for vid in ids}
+        outgoing = {vid: [] for vid in ids}
+        for edge in self.edges:
+            src = edge.get("sourceVertex")
+            tgt = edge.get("targetVertex")
+            if src in outgoing and tgt in incoming and tgt not in outgoing[src]:
+                outgoing[src].append(tgt)
+                incoming[tgt] += 1
+
+        def sort_key(vid: str):
+            vertex = next((item for item in self.vertices if item.get("vertexId") == vid), {})
+            return (_TYPE_ORDER.get(vertex.get("vertexType") or "", 99), vid)
+
+        starts = sorted((vid for vid in ids if incoming[vid] == 0), key=sort_key)
+        ordered = []
+        seen = set()
+
+        def walk(vid: str) -> None:
+            if vid in seen:
+                return
+            seen.add(vid)
+            ordered.append(vid)
+            for nxt in sorted(outgoing.get(vid) or [], key=sort_key):
+                walk(nxt)
+
+        for start in starts:
+            walk(start)
+        for vid in sorted(ids, key=sort_key):
+            walk(vid)
+        return ordered
 
     def role(self, vertex: str) -> str:
         names = {
@@ -64,7 +95,9 @@ class QueryEngine:
 
     def unit_between(self, source: str, target: str) -> str:
         """Tweets until the hashtag extractor. Events from the map onward."""
-        if self.role(source) == "Source" or self.role(target) == "Map":
+        if self.role(target) == "Map" or (
+            self.role(source) == "Source" and self.role(target) == "Source"
+        ):
             return "tweets"
         return "events"
 

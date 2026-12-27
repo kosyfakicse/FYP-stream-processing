@@ -1,12 +1,11 @@
 from datetime import datetime
+from pathlib import Path
 
 import pandas as pd
 import requests
 import streamlit as st
 
-from pathlib import Path
 from components.api_client import (
-    delete_dataset,
     get_datasets,
     get_run,
     get_runs,
@@ -25,20 +24,9 @@ def clock(value):
         return ""
     text = str(value).replace("Z", "+00:00")
     try:
-        return datetime.fromisoformat(text).strftime("%Y-%m-%d %H:%M:%S")
+        return datetime.fromisoformat(text).strftime("%m-%d %H:%M")
     except ValueError:
         return str(value)
-
-
-def duration_text(started, finished):
-    if not started or not finished:
-        return ""
-    try:
-        start = datetime.fromisoformat(str(started).replace("Z", "+00:00"))
-        end = datetime.fromisoformat(str(finished).replace("Z", "+00:00"))
-    except ValueError:
-        return ""
-    return f"{(end - start).total_seconds():.1f} s"
 
 
 def size_text(num_bytes):
@@ -77,6 +65,13 @@ def window_count(run):
     return len(data.get("windows") or [])
 
 
+def open_query(run_id):
+    st.session_state.latest_run_id = run_id
+    st.session_state.q_run = run_id
+    st.session_state.query_handoff = True
+    st.switch_page("pages/2_Query.py")
+
+
 try:
     runs = get_runs()
 except requests.RequestException as exc:
@@ -86,20 +81,47 @@ except requests.RequestException as exc:
     )
     st.stop()
 
+try:
+    datasets = get_datasets()
+except requests.RequestException as exc:
+    st.error(f"Could not load datasets.\n\n{error_text(exc)}", title="Datasets failed to load")
+    st.stop()
+
+finished_runs = [run for run in runs if run.get("finishedAt")]
+unfinished_runs = len(runs) - len(finished_runs)
+
+metric_cols = st.columns(4)
+with metric_cols[0]:
+    with st.container(border=True):
+        st.metric("Stored runs", f"{len(runs):,}")
+        st.caption("Pipeline runs on disk")
+with metric_cols[1]:
+    with st.container(border=True):
+        st.metric("Finished runs", f"{len(finished_runs):,}")
+        st.caption("Runs with a finish time")
+with metric_cols[2]:
+    with st.container(border=True):
+        st.metric("Unfinished", f"{unfinished_runs:,}")
+        st.caption("Failed or still running")
+with metric_cols[3]:
+    with st.container(border=True):
+        st.metric("Datasets", f"{len(datasets):,}")
+        st.caption("Uploaded CSV files")
+
 with st.container(border=True):
     st.subheader("Runs")
+    st.caption("Pick a stored run, then use it as the default for Query.")
     if not runs:
         st.info("No runs yet. Go to Insert data to upload a dataset and start one.")
+        st.page_link("pages/4_Insert_Data.py", label="Open insert data", width="stretch")
     else:
         run_rows = []
         for run in runs:
             finished = run.get("finishedAt")
             run_rows.append({
                 "Run ID": run.get("runId"),
-                "Dataset": run.get("dataset"),
                 "Started": clock(run.get("startedAt")),
-                "Duration": duration_text(run.get("startedAt"), finished),
-                "Status": "Finished" if finished else "Failed or unfinished",
+                "Status": "Finished" if finished else "Unfinished",
                 "Windows": window_count(run),
             })
         st.dataframe(
@@ -110,40 +132,41 @@ with st.container(border=True):
 
         run_ids = [run["runId"] for run in runs]
         current = st.session_state.get("latest_run_id")
-        chosen_run = st.selectbox(
-            "Run for query",
-            options=run_ids,
-            index=run_ids.index(current) if current in run_ids else 0,
-        )
-        if st.button("Use this run"):
-            st.session_state.latest_run_id = chosen_run
+        pick_col, use_col, query_col = st.columns([1.5, 0.8, 0.8], vertical_alignment="bottom")
+        with pick_col:
+            chosen_run = st.selectbox(
+                "Run for query",
+                options=run_ids,
+                index=run_ids.index(current) if current in run_ids else 0,
+                key="runs_run_select",
+            )
+        with use_col:
+            if st.button("Use this run", width="stretch", key="runs_use"):
+                st.session_state.latest_run_id = chosen_run
+        with query_col:
+            if st.button("Open query", type="primary", width="stretch", key="runs_explore"):
+                open_query(chosen_run)
         if st.session_state.get("latest_run_id"):
-            st.markdown(
+            st.caption(
                 f"Selected run: {st.session_state.latest_run_id}. "
                 "Query uses this as its default run."
             )
 
-try:
-    datasets = get_datasets()
-except requests.RequestException as exc:
-    st.error(f"Could not load datasets.\n\n{error_text(exc)}", title="Datasets failed to load")
-    st.stop()
-
 with st.container(border=True):
     st.subheader("Datasets")
-    st.markdown(
+    st.caption(
         "Deleting a dataset removes the file only. "
         "Runs that already finished keep their window results, but Run again for that id will fail."
     )
 
     if not datasets:
         st.info("No datasets yet. Go to Insert data to upload one.")
+        st.page_link("pages/4_Insert_Data.py", label="Open insert data", width="stretch")
         st.stop()
 
     dataset_rows = []
     for dataset in datasets:
         dataset_rows.append({
-            "Dataset ID": dataset.get("datasetId"),
             "File name": dataset.get("originalName"),
             "Uploaded": clock(dataset.get("uploadedAt")),
             "Size": size_text(dataset.get("sizeBytes")),
@@ -153,6 +176,9 @@ with st.container(border=True):
         pd.DataFrame(dataset_rows),
         hide_index=True,
         alt="Uploaded datasets",
+        column_config={
+            "Rows": st.column_config.NumberColumn(format="%d"),
+        },
     )
 
     dataset_ids = [dataset["datasetId"] for dataset in datasets]
@@ -164,11 +190,12 @@ with st.container(border=True):
         "Dataset",
         options=dataset_ids,
         format_func=lambda dataset_id: f"{names[dataset_id]} ({dataset_id})",
+        key="runs_dataset_select",
     )
 
     run_col, download_col, delete_col = st.columns(3)
     with run_col:
-        if st.button("Run again", type="primary", width="stretch"):
+        if st.button("Run again", type="primary", width="stretch", key="runs_again"):
             try:
                 with st.spinner("Running the pipeline..."):
                     new_run_id = start_run(picked)
@@ -191,10 +218,11 @@ with st.container(border=True):
                 file_name=download_name,
                 mime="text/csv",
                 width="stretch",
+                key="runs_download",
             )
         else:
             st.markdown("This file is no longer on disk.")
 
     with delete_col:
-        if st.button("Delete dataset", width="stretch"):
+        if st.button("Delete dataset", width="stretch", key="runs_delete"):
             st.session_state.confirm_delete_id = picked
