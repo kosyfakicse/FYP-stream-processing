@@ -22,13 +22,18 @@ import com.fyp.model.Vertex;
  */
 public final class ProvenanceGraph {
 
-    /** The operator types of the reference schema, with the letter each one mints its ids under. */
+    /**
+     * The operator types of the reference schema, with the letter each one mints its ids under: {@code K}
+     * feeds, {@code S} source operators, {@code M} maps, {@code F} filters, {@code W} windows, and the
+     * sink spelled out as {@code Sink1} so its id cannot be read as a source operator.
+     */
     public enum OperatorKind {
-        SOURCE("K", "source"),
+        FEED("K", "feed"),
+        SOURCE("S", "source"),
         MAP("M", "map"),
         FILTER("F", "filter"),
         WINDOW("W", "window"),
-        SINK("S", "sink");
+        SINK("Sink", "sink");
 
         private final String idPrefix;
         private final String vertexType;

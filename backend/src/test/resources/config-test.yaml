@@ -1,9 +1,9 @@
 datasets:
   target_dataset: "nexmark"
 
-  demo_tweet:
+  demo:
     description: "tweets"
-    file: "data/raw/demo_tweet.csv"
+    file: "data/raw/demo.csv"
 
   nexmark:
     description: "Nexmark benchmark (future)"

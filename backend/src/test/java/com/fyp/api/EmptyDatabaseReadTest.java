@@ -89,8 +89,9 @@ class EmptyDatabaseReadTest {
                     StandardCharsets.UTF_8);
             Files.createDirectories(tempDir.resolve("uploads"));
             return new AppConfig(
-                    new DatasetConfig("demo_tweet",
-                            new DatasetEntry("nothing uploaded yet", dataset.toString(), null), null, null, null),
+                    new DatasetConfig("demo",
+                            new DatasetEntry("nothing uploaded yet", dataset.toString(), null), null, null,
+                            null, null),
                     new PipelineConfig("1", new FlinkConfig(1), 1, 1, 1, 100,
                             tempDir.resolve("attribution.duckdb").toString()),
                     new ApplicationConfig(tempDir.resolve("uploads").toString(), 0));

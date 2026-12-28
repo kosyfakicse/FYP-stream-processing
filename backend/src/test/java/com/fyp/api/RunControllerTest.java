@@ -157,8 +157,8 @@ class RunControllerTest {
     void aRunReadsBackWithEveryWindowItFired() throws Exception {
         when(service.findRun(RUN_ID)).thenReturn(Optional.of(FINISHED_RUN));
         when(service.fetchAll(RUN_ID)).thenReturn(new RunResults(RUN_ID, List.of(
-                new WindowOutput(1000L, 2000L, "AI", 2L, new Attribution(Map.of("user_1", 2L))),
-                new WindowOutput(1000L, 2000L, "DATA", 1L, new Attribution(Map.of("user_2", 1L))))));
+                new WindowOutput(1000L, 2000L, "AI", 2L, new Attribution(Map.of("M1", 2L))),
+                new WindowOutput(1000L, 2000L, "DATA", 1L, new Attribution(Map.of("M1", 1L))))));
 
         mvc.perform(get("/runs/" + RUN_ID))
                 .andExpect(status().isOk())
@@ -168,7 +168,7 @@ class RunControllerTest {
                 .andExpect(jsonPath("$.windows[0].category").value("AI"))
                 .andExpect(jsonPath("$.windows[0].windowStart").value(1000))
                 .andExpect(jsonPath("$.windows[0].windowEnd").value(2000))
-                .andExpect(jsonPath("$.windows[0].attribution.user_1").value(2));
+                .andExpect(jsonPath("$.windows[0].attribution.M1").value(2));
     }
 
     @Test
@@ -185,7 +185,7 @@ class RunControllerTest {
     @Test
     void everyRunInTheTableIsListedWithItsOwnRow() throws Exception {
         when(service.listRuns()).thenReturn(List.of(FINISHED_RUN,
-                new Run("run-20261116-1159-abcd", STARTED, null, "demo_tweet")));
+                new Run("run-20261116-1159-abcd", STARTED, null, "demo")));
 
         mvc.perform(get("/runs"))
                 .andExpect(status().isOk())
@@ -214,27 +214,27 @@ class RunControllerTest {
     void aRunReadsBackItsOperatorsTheirFlowsAndTheirIntervals() throws Exception {
         when(service.findRun(RUN_ID)).thenReturn(Optional.of(FINISHED_RUN));
         when(service.findGraph(RUN_ID)).thenReturn(new RunGraph(
-                List.of(new Vertex("K1", RUN_ID, "source", "csv dataset " + DATASET_ID + " (2 rows)"),
+                List.of(new Vertex("K1", RUN_ID, "feed", "csv dataset " + DATASET_ID + " (2 rows)"),
                         new Vertex("W1", RUN_ID, "window", "1s tumbling count, keyed by category")),
-                List.of(new Edge(RUN_ID, "K1", "M1")),
+                List.of(new Edge(RUN_ID, "K1", "S1")),
                 List.of(new State(RUN_ID, "W1", "AI", 1_000L, 2_000L, 2L,
-                        new Attribution(Map.of("user_1", 2L)), 2_000L),
+                        new Attribution(Map.of("M1", 2L)), 2_000L),
                         new State(RUN_ID, "K1", null, 1_000L, 2_000L, 2L, Attribution.empty(), 2_000L)),
                 List.of(new Interaction(RUN_ID, "M1", "W1", "AI", 2_000L, 2L,
-                        new Attribution(Map.of("user_1", 2L))))));
+                        new Attribution(Map.of("M1", 2L))))));
 
         mvc.perform(get("/runs/" + RUN_ID + "/graph"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.vertices.length()").value(2))
                 .andExpect(jsonPath("$.vertices[0].vertexId").value("K1"))
-                .andExpect(jsonPath("$.vertices[0].vertexType").value("source"))
+                .andExpect(jsonPath("$.vertices[0].vertexType").value("feed"))
                 .andExpect(jsonPath("$.vertices[0].runId").doesNotExist())
                 .andExpect(jsonPath("$.edges[0].sourceVertex").value("K1"))
-                .andExpect(jsonPath("$.edges[0].targetVertex").value("M1"))
+                .andExpect(jsonPath("$.edges[0].targetVertex").value("S1"))
                 .andExpect(jsonPath("$.states[0].vertexId").value("W1"))
                 .andExpect(jsonPath("$.states[0].timeStart").value(1_000))
                 .andExpect(jsonPath("$.states[0].timeEnd").value(2_000))
-                .andExpect(jsonPath("$.states[0].attribution.user_1").value(2))
+                .andExpect(jsonPath("$.states[0].attribution.M1").value(2))
                 .andExpect(jsonPath("$.states[1].category").isEmpty())
                 .andExpect(jsonPath("$.interactions[0].sourceVertex").value("M1"))
                 .andExpect(jsonPath("$.interactions[0].category").value("AI"));

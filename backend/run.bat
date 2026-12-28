@@ -4,7 +4,7 @@ rem One script for the things you do all day in this project.
 rem   run.bat            same as `run.bat job` with no words: run what config.yaml selects
 rem   run.bat job [DATASET] [CONFIG]
 rem                      compile, then run the pipeline; DATASET picks a datasets entry and CONFIG
-rem                      the pipeline definition (1, 2, 3 or a name such as demo_tweet); each word
+rem                      the pipeline definition (1, 2, 3 or a name such as demo); each word
 rem                      missing falls back to config.yaml
 rem   run.bat compile    compile only
 rem   run.bat serve      compile, then start the HTTP API (POST /runs); port from application.properties

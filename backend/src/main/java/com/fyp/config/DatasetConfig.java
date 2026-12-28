@@ -11,28 +11,32 @@ import java.util.Locale;
  * selection either: it is a fact about the data's own timeline.
  *
  * @param targetDataset which of the entries below to use
- * @param demoTweet the small generated fixture; its shape is pipeline kind 1
+ * @param demo the small generated tweets fixture; its shape is pipeline kind 1
+ * @param demoPost the companion posts fixture kind 1 reads as its second feed ({@code K2}); never a
+ *        target itself
  * @param twitterX the luminati-io X sample; its shape is pipeline kind 2
  * @param nycTaxi reserved, no file configured yet
  * @param nexmark reserved, no file configured yet
  */
-public record DatasetConfig(String targetDataset, DatasetEntry demoTweet, DatasetEntry twitterX,
-        DatasetEntry nycTaxi, DatasetEntry nexmark) {
+public record DatasetConfig(String targetDataset, DatasetEntry demo, DatasetEntry demoPost,
+        DatasetEntry twitterX, DatasetEntry nycTaxi, DatasetEntry nexmark) {
 
     public DatasetEntry resolveTarget() {
-        DatasetEntry entry = entryFor(normalisedTarget());
-        if (entry == null) {
-            throw new IllegalStateException("Dataset config not found: " + targetDataset);
-        }
-        if (entry.file() == null || entry.file().isBlank()) {
-            throw new IllegalStateException("Dataset file path not set: " + targetDataset);
-        }
-        return entry;
+        return requireFile(targetDataset, entryFor(normalisedTarget()));
+    }
+
+    /**
+     * The second feed kind 1 reads beside its target: the posts csv behind {@code K2}. It is not a
+     * target of its own -- {@code run.bat job demo_post} still finds no entry, there is no
+     * {@code entryFor} case -- so a missing file fails the run, not the config load.
+     */
+    public DatasetEntry resolveDemoPost() {
+        return requireFile("demo_post", demoPost);
     }
 
     /** A copy for a job run that named its dataset on the command line instead of in the file. */
     public DatasetConfig withTarget(String targetDataset) {
-        return new DatasetConfig(targetDataset, demoTweet, twitterX, nycTaxi, nexmark);
+        return new DatasetConfig(targetDataset, demo, demoPost, twitterX, nycTaxi, nexmark);
     }
 
     /**
@@ -40,10 +44,21 @@ public record DatasetConfig(String targetDataset, DatasetEntry demoTweet, Datase
      * entry's override is read from the same file, so a straddling pair is caught here or nowhere.
      */
     public void validateWindows(PipelineConfig pipeline) {
-        validateWindow(pipeline, "demo_tweet", demoTweet);
+        validateWindow(pipeline, "demo", demo);
+        validateWindow(pipeline, "demo_post", demoPost);
         validateWindow(pipeline, "twitter_x", twitterX);
         validateWindow(pipeline, "nyc_taxi", nycTaxi);
         validateWindow(pipeline, "nexmark", nexmark);
+    }
+
+    private static DatasetEntry requireFile(String name, DatasetEntry entry) {
+        if (entry == null) {
+            throw new IllegalStateException("Dataset config not found: " + name);
+        }
+        if (entry.file() == null || entry.file().isBlank()) {
+            throw new IllegalStateException("Dataset file path not set: " + name);
+        }
+        return entry;
     }
 
     private static void validateWindow(PipelineConfig pipeline, String name, DatasetEntry entry) {
@@ -58,7 +73,7 @@ public record DatasetConfig(String targetDataset, DatasetEntry demoTweet, Datase
 
     private DatasetEntry entryFor(String key) {
         return switch (key) {
-            case "demo_tweet" -> demoTweet;
+            case "demo" -> demo;
             case "twitter_x" -> twitterX;
             case "nyc_taxi" -> nycTaxi;
             case "nexmark" -> nexmark;

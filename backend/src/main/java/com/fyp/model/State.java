@@ -12,7 +12,7 @@ package com.fyp.model;
  * @param timeStart inclusive start of the interval, epoch milliseconds
  * @param timeEnd exclusive end of the interval, epoch milliseconds
  * @param quantity how much the vertex counted over the interval
- * @param attribution how much each source contributed to that quantity
+ * @param attribution how much each upstream vertex contributed to that quantity
  * @param firedAt when the state was taken, epoch milliseconds
  */
 public record State(String runId, String vertexId, String category, long timeStart, long timeEnd,

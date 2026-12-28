@@ -7,10 +7,17 @@ config folded into flags, so one stdlib-only file makes the dataset and no Pytho
 Edit RECORDS, START, END and WINDOW_SIZE_SECONDS below this docstring to set how many rows the file holds,
 the event-time range they fall in, and the tumbler size, then run one of:
 
-    python scripts/data/generate_tweet_data.py                  # write data/raw/demo_tweet.csv
+    python scripts/data/generate_tweet_data.py                  # write data/raw/demo.csv
     python scripts/data/generate_tweet_data.py --dry-run        # look at it first
     python scripts/data/generate_tweet_data.py --records 20000 --end "2026-11-05 11:00:00"
     python scripts/data/generate_tweet_data.py --window-size-seconds 30
+
+`--style posts` writes the second feed pipeline kind 1 reads (the meta-mimic `demo_post.csv`): same
+header and same hashtag pool, with post-style templates and `meta_user_` ids so the two files cannot
+be told apart by columns but are easy to tell apart by content. Both feeds land in the same windows:
+
+    python scripts/data/generate_tweet_data.py --style posts --records 40 --seed 7 \
+        --window-size-seconds 60 --out data/raw/demo_post.csv
 
 START and END are local wall clock. A window is [start, start + size), so END is exclusive. The
 per-window output the script prints tells you what the run should store; you can check it against
@@ -43,7 +50,8 @@ from datetime import datetime
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_OUTPUT = PROJECT_ROOT / "data" / "raw" / "demo_tweet.csv"
+DEFAULT_OUTPUT = PROJECT_ROOT / "data" / "raw" / "demo.csv"
+DEFAULT_POST_OUTPUT = PROJECT_ROOT / "data" / "raw" / "demo_post.csv"
 
 HEADER = "user_id,text,timestamp"
 
@@ -63,6 +71,20 @@ TEMPLATES = [
     "{hashtag} for the win",
 ]
 USERS_PREFIX = "user_"
+
+# The meta-mimic second feed kind 1 reads: post-style phrasing and its own id prefix, but the same
+# header, hashtag pool and no-comma rule as the tweet templates above.
+POST_TEMPLATES = [
+    "Sharing {hashtag} with my friends",
+    "{hashtag} is trending on our feed",
+    "Posted about {hashtag} today",
+    "{hashtag} {hashtag2} update",
+    "Our group loves {hashtag}",
+    "New post on {hashtag}",
+    "Cannot stop reading about {hashtag}",
+    "{hashtag} for everyone",
+]
+POST_USERS_PREFIX = "meta_user_"
 
 # How many tweets the file holds. One row is one tweet, not one event: the extractor fires one event per
 # hashtag mention, so a `#AI #DATA` row feeds two categories and a `#AI #AI` row feeds two counts of AI.
@@ -96,13 +118,26 @@ def parse_args() -> argparse.Namespace:
         default=WINDOW_SIZE_SECONDS,
         help="tumbler size; keep equal to pipeline.window_size_seconds",
     )
+    parser.add_argument(
+        "--style",
+        choices=("tweets", "posts"),
+        default="tweets",
+        help="tweets: twitter-style templates and user_ ids; posts: meta-style templates and meta_user_ ids",
+    )
     parser.add_argument("--hashtags", default=",".join(HASHTAGS), help="comma separated pool")
     parser.add_argument("--seed", type=int, default=42, help="same seed means the same file")
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUTPUT, help="csv to write")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="csv to write (default: data/raw/demo.csv for tweets, data/raw/demo_post.csv for posts)",
+    )
     parser.add_argument("--dry-run", action="store_true", help="print instead of writing")
     parser.add_argument("--force", action="store_true", help="overwrite an existing output file")
 
     args = parser.parse_args()
+    if args.out is None:
+        args.out = DEFAULT_POST_OUTPUT if args.style == "posts" else DEFAULT_OUTPUT
     for name in ("records", "users", "window_size_seconds"):
         if getattr(args, name) < 1:
             parser.error(f"--{name.replace('_', '-')} must be at least 1")
@@ -130,12 +165,15 @@ def onto_window(millis: int, window_size_seconds: int) -> int:
     return millis - millis % boundary
 
 
-def tweet_text(rng: random.Random, hashtags: list[str]) -> str:
-    return rng.choice(TEMPLATES).format(hashtag=rng.choice(hashtags), hashtag2=rng.choice(hashtags))
+def body_text(rng: random.Random, templates: list[str], hashtags: list[str]) -> str:
+    return rng.choice(templates).format(hashtag=rng.choice(hashtags), hashtag2=rng.choice(hashtags))
 
 
 def generate(args: argparse.Namespace) -> list[tuple[str, str, int]]:
     rng = random.Random(args.seed)
+    templates, users_prefix = (
+        (POST_TEMPLATES, POST_USERS_PREFIX) if args.style == "posts" else (TEMPLATES, USERS_PREFIX)
+    )
     hashtags = [tag.strip() for tag in args.hashtags.split(",") if tag.strip()]
     if not hashtags:
         sys.exit("--hashtags ended up empty")
@@ -144,7 +182,7 @@ def generate(args: argparse.Namespace) -> list[tuple[str, str, int]]:
         # the row costs the run an event and nobody says so.
         if not re.fullmatch(HASHTAG_PATTERN, tag):
             sys.exit(f"--hashtags must each look like #AI, word characters only: got {tag!r}")
-    for value in TEMPLATES + [USERS_PREFIX]:
+    for value in templates + [users_prefix]:
         if "," in value or '"' in value:
             sys.exit(f"Refusing to generate: {value!r} holds a comma or a quote the loader cannot parse")
 
@@ -152,14 +190,14 @@ def generate(args: argparse.Namespace) -> list[tuple[str, str, int]]:
     # is why --end is exclusive and why a span that is not a whole number of windows ends partly full.
     start_ms = onto_window(to_millis(args.start), args.window_size_seconds)
     span_ms = to_millis(args.end) - start_ms
-    users = [f"{USERS_PREFIX}{i}" for i in range(1, args.users + 1)]
+    users = [f"{users_prefix}{i}" for i in range(1, args.users + 1)]
 
     rows = []
     for _ in range(args.records):
         # Random instant first, sorted afterwards: an evenly strided file looks tidy and is no more
         # realistic, while a shuffled one uploaded as-is would be rejected by DatasetScan.
         timestamp = start_ms + rng.randrange(span_ms)
-        rows.append((rng.choice(users), tweet_text(rng, hashtags), timestamp))
+        rows.append((rng.choice(users), body_text(rng, templates, hashtags), timestamp))
     rows.sort(key=lambda row: row[2])
     return rows
 

@@ -55,6 +55,10 @@ class ApiRoundTripTest {
             + "user_2,#python is awesome,1200\n"
             + "user_3,Check out #java,1400\n";
 
+    /** The companion meta-mimic feed kind 1 reads beside the uploaded file: one post, one event. */
+    private static final String META_CSV = "user_id,text,timestamp\n"
+            + "meta_user_1,#python on meta,1100\n";
+
     /**
      * Static because Spring builds the context, and so asks for the storage config below, before
      * JUnit hands out a per-instance directory.
@@ -102,42 +106,70 @@ class ApiRoundTripTest {
         assertThat(detail.path("windows").size()).isEqualTo(2);
         assertThat(detail.path("windows").get(0).path("category").asText()).isEqualTo("JAVA");
         assertThat(detail.path("windows").get(0).path("outputCount").asLong()).isEqualTo(1);
-        assertThat(detail.path("windows").get(0).path("attribution").has("user_3")).isTrue();
+        assertThat(detail.path("windows").get(0).path("attribution").path("M1").asLong()).isEqualTo(1);
+        assertThat(detail.path("windows").get(0).path("attribution").size()).isEqualTo(1);
         assertThat(detail.path("windows").get(1).path("category").asText()).isEqualTo("PYTHON");
-        assertThat(detail.path("windows").get(1).path("outputCount").asLong()).isEqualTo(2);
+        assertThat(detail.path("windows").get(1).path("outputCount").asLong()).isEqualTo(3);
         JsonNode pythonAttribution = detail.path("windows").get(1).path("attribution");
-        assertThat(pythonAttribution.path("user_1").asLong()).isEqualTo(1);
-        assertThat(pythonAttribution.path("user_2").asLong()).isEqualTo(1);
+        assertThat(pythonAttribution.path("M1").asLong()).isEqualTo(2);
+        assertThat(pythonAttribution.path("M2").asLong()).isEqualTo(1);
+        assertThat(pythonAttribution.size()).isEqualTo(2);
 
+        // Both feeds minted their own chain: K1 -> S1 -> M1 and K2 -> S2 -> M2, then the one W1 -> Sink1.
         JsonNode graph = new ObjectMapper().readTree(get("/runs/" + runId + "/graph").getBody());
         assertThat(graph.path("vertices").findValuesAsText("vertexId"))
-                .containsExactly("K1", "M1", "S1", "W1");
-        assertThat(graph.path("edges").size()).isEqualTo(3);
-        assertThat(graph.path("states").size()).isEqualTo(4);
-        assertThat(graph.path("interactions").size()).isEqualTo(5);
+                .containsExactly("K1", "K2", "M1", "M2", "S1", "S2", "Sink1", "W1");
+        assertThat(graph.path("edges").size()).isEqualTo(7);
+        assertThat(graph.path("states").size()).isEqualTo(8);
+        assertThat(graph.path("interactions").size()).isEqualTo(9);
 
         // The read orders by (time_start, vertex_id, category) and this run is one interval long, so the
-        // two boxes arrive before the windows, with no category because neither operator picked one.
+        // six boxes arrive before the windows, with no category because none of those operators picked one.
         assertThat(graph.path("states").findValuesAsText("vertexId"))
-                .containsExactly("K1", "M1", "W1", "W1");
+                .containsExactly("K1", "K2", "M1", "M2", "S1", "S2", "W1", "W1");
         assertThat(graph.path("states").get(0).path("category").isNull()).isTrue();
         assertThat(graph.path("states").get(0).path("quantity").asLong()).isEqualTo(3);
         assertThat(graph.path("states").get(0).path("attribution").isEmpty()).isTrue();
+        assertThat(graph.path("states").get(1).path("category").isNull()).isTrue();
+        assertThat(graph.path("states").get(1).path("quantity").asLong()).isEqualTo(1);
+        assertThat(graph.path("states").get(1).path("attribution").isEmpty()).isTrue();
+        JsonNode mapBoxNode = graph.path("states").get(2);
+        assertThat(mapBoxNode.path("vertexId").asText()).isEqualTo("M1");
+        assertThat(mapBoxNode.path("attribution").path("S1").asLong()).isEqualTo(3);
+        assertThat(mapBoxNode.path("attribution").size()).isEqualTo(1);
+        JsonNode postMapBoxNode = graph.path("states").get(3);
+        assertThat(postMapBoxNode.path("vertexId").asText()).isEqualTo("M2");
+        assertThat(postMapBoxNode.path("attribution").path("S2").asLong()).isEqualTo(1);
+        assertThat(postMapBoxNode.path("attribution").size()).isEqualTo(1);
+        assertThat(graph.path("states").get(4).path("vertexId").asText()).isEqualTo("S1");
+        assertThat(graph.path("states").get(4).path("category").isNull()).isTrue();
+        assertThat(graph.path("states").get(4).path("quantity").asLong()).isEqualTo(3);
+        JsonNode sourceAttribution = graph.path("states").get(4).path("attribution");
+        assertThat(sourceAttribution.path("K1").asLong()).isEqualTo(3);
+        assertThat(sourceAttribution.size()).isEqualTo(1);
+        JsonNode postSourceAttribution = graph.path("states").get(5).path("attribution");
+        assertThat(graph.path("states").get(5).path("vertexId").asText()).isEqualTo("S2");
+        assertThat(postSourceAttribution.path("K2").asLong()).isEqualTo(1);
+        assertThat(postSourceAttribution.size()).isEqualTo(1);
         assertThat(graph.path("states").findValues("category").stream()
                 .filter(node -> !node.isNull())
                 .map(JsonNode::asText))
                 .containsExactly("JAVA", "PYTHON");
 
-        JsonNode javaState = graph.path("states").get(2);
+        JsonNode javaState = graph.path("states").get(6);
         assertThat(javaState.path("vertexId").asText()).isEqualTo("W1");
         assertThat(javaState.path("timeEnd").asLong() - javaState.path("timeStart").asLong())
                 .isEqualTo(1_000L);
         assertThat(javaState.path("firedAt").asLong()).isEqualTo(2_000L);
-        assertThat(javaState.path("attribution").path("user_3").asLong()).isEqualTo(1);
+        assertThat(javaState.path("attribution").path("M1").asLong()).isEqualTo(1);
+        JsonNode pythonState = graph.path("states").get(7);
+        assertThat(pythonState.path("vertexId").asText()).isEqualTo("W1");
+        assertThat(pythonState.path("attribution").path("M1").asLong()).isEqualTo(2);
+        assertThat(pythonState.path("attribution").path("M2").asLong()).isEqualTo(1);
 
         JsonNode firstInteraction = graph.path("interactions").get(0);
         assertThat(firstInteraction.path("sourceVertex").asText()).isEqualTo("K1");
-        assertThat(firstInteraction.path("targetVertex").asText()).isEqualTo("M1");
+        assertThat(firstInteraction.path("targetVertex").asText()).isEqualTo("S1");
         assertThat(firstInteraction.path("category").isNull()).isTrue();
         assertThat(firstInteraction.path("quantity").asLong()).isEqualTo(3);
 
@@ -273,10 +305,14 @@ class ApiRoundTripTest {
         AppConfig testAppConfig() throws IOException {
             Path dataset = tempDir.resolve("tweets.csv");
             Files.writeString(dataset, CSV, StandardCharsets.UTF_8);
+            Path postCsv = tempDir.resolve("demo_post.csv");
+            Files.writeString(postCsv, META_CSV, StandardCharsets.UTF_8);
             Path db = tempDir.resolve("attribution.duckdb");
             return new AppConfig(
-                    new DatasetConfig("demo_tweet",
-                            new DatasetEntry("api test data", dataset.toString(), null), null, null, null),
+                    new DatasetConfig("demo",
+                            new DatasetEntry("api test data", dataset.toString(), null),
+                            new DatasetEntry("api test posts", postCsv.toString(), null),
+                            null, null, null),
                     new PipelineConfig("1", new FlinkConfig(1), 1, 1, 1, 100, db.toString()),
                     new ApplicationConfig(uploadDir().toString(), 0));
         }

@@ -11,7 +11,7 @@ import com.fyp.model.UnifiedEvent;
 
 class HashtagExtractorTest {
 
-    private final HashtagExtractor extractor = new HashtagExtractor();
+    private final HashtagExtractor extractor = new HashtagExtractor("M1");
 
     @Test
     void extractsEachTagInOrderOfAppearance() {
@@ -46,8 +46,20 @@ class HashtagExtractorTest {
         List<UnifiedEvent> events = flatten(new Tweet("user_4", "#python and #streaming", 1_600L));
 
         assertThat(events).containsExactly(
-                new UnifiedEvent("user_4@1600#PYTHON", "user_4", 1L, "PYTHON", 1_600L),
-                new UnifiedEvent("user_4@1600#STREAMING", "user_4", 1L, "STREAMING", 1_600L));
+                new UnifiedEvent("M1@user_4@1600#PYTHON", "user_4", 1L, "PYTHON", 1_600L, "M1"),
+                new UnifiedEvent("M1@user_4@1600#STREAMING", "user_4", 1L, "STREAMING", 1_600L, "M1"));
+    }
+
+    @Test
+    void namesTheMapThatEmittedEachEventAsItsOrigin() throws Exception {
+        HashtagExtractor metaExtractor = new HashtagExtractor("M2");
+
+        RecordingCollector<UnifiedEvent> collector = new RecordingCollector<>();
+        metaExtractor.flatMap(new Tweet("meta_user_1", "Posted about #python", 1_100L), collector);
+
+        assertThat(collector.records()).containsExactly(
+                new UnifiedEvent("M2@meta_user_1@1100#PYTHON", "meta_user_1", 1L, "PYTHON", 1_100L,
+                        "M2"));
     }
 
     @Test

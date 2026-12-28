@@ -22,8 +22,8 @@ import com.fyp.service.AttributionService;
  *
  * <p>The four sections are the four {@code tin_*} tables, and the counts on the first line are the
  * quickest way to see how much of the capture a run's own code had: an id recorded before the box capture
- * prints no {@code K1} or {@code M1} state row at all, and one recorded before the interactions were
- * measured per edge prints fewer rows for the same windows.
+ * prints no feed, source or map state row at all, and one recorded before the interactions were measured
+ * per edge prints fewer rows for the same windows.
  */
 public final class GraphReport {
 
@@ -68,7 +68,7 @@ public final class GraphReport {
         System.out.println();
         System.out.println("== tin_vertices ==");
         for (Vertex vertex : graph.vertices()) {
-            System.out.printf("%-4s | %-8s | %s%n", vertex.vertexId(), vertex.vertexType(),
+            System.out.printf("%-5s | %-8s | %s%n", vertex.vertexId(), vertex.vertexType(),
                     vertex.description());
         }
 
@@ -79,9 +79,9 @@ public final class GraphReport {
         }
 
         System.out.println();
-        System.out.println("== tin_states == what the box held; the K1 and M1 counts are cumulative");
+        System.out.println("== tin_states == what the box held; feed, source and map boxes are cumulative");
         for (State state : graph.states()) {
-            System.out.printf("%-4s | %-8s | [%d, %d) | qty=%-5d | fired_at=%-14d | %s%n",
+            System.out.printf("%-5s | %-8s | [%d, %d) | qty=%-5d | fired_at=%-14d | %s%n",
                     state.vertexId(), asCategory(state.category()), state.timeStart(), state.timeEnd(),
                     state.quantity(), state.firedAt(), state.attribution().toJson());
         }
@@ -89,7 +89,7 @@ public final class GraphReport {
         System.out.println();
         System.out.println("== tin_interactions == what the edge carried; keys name vertices, never users");
         for (Interaction interaction : graph.interactions()) {
-            System.out.printf("%s -> %-4s | %-8s | ts=%-14d | qty=%-5d | %s%n",
+            System.out.printf("%s -> %-5s | %-8s | ts=%-14d | qty=%-5d | %s%n",
                     interaction.sourceVertex(), interaction.targetVertex(),
                     asCategory(interaction.category()), interaction.timestamp(), interaction.quantity(),
                     interaction.attribution().toJson());
@@ -97,8 +97,8 @@ public final class GraphReport {
     }
 
     /**
-     * The three row kinds whose operator was never keyed by hashtag store a null category. A bare "null"
-     * mid-row reads like a broken write, so it prints as a dash.
+     * The rows whose operator was never keyed by hashtag store a null category. A bare "null" mid-row
+     * reads like a broken write, so it prints as a dash.
      */
     private static String asCategory(String category) {
         return category == null ? "-" : category;

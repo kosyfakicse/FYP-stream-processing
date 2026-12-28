@@ -6,15 +6,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.Test;
 
 import com.fyp.config.PipelineKind;
-import com.fyp.pipeline.definition.impl.DemoTweetPipeline;
+import com.fyp.pipeline.definition.impl.DemoPipeline;
 import com.fyp.pipeline.definition.impl.TwitterXPipeline;
 
 class PipelineDefinitionsTest {
 
     @Test
     void buildsTheDemoDefinitionForKindOne() {
-        assertThat(PipelineDefinitions.of(PipelineKind.DEMO_TWEET))
-                .isInstanceOf(DemoTweetPipeline.class);
+        assertThat(PipelineDefinitions.of(PipelineKind.DEMO))
+                .isInstanceOf(DemoPipeline.class);
     }
 
     @Test
@@ -29,7 +29,7 @@ class PipelineDefinitionsTest {
         assertThatThrownBy(() -> PipelineDefinitions.of(PipelineKind.NEXMARK))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("nexmark")
-                .hasMessageContaining("1 (demo_tweet)")
+                .hasMessageContaining("1 (demo)")
                 .hasMessageContaining("2 (twitter_x)");
     }
 }

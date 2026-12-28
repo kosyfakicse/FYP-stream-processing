@@ -8,18 +8,21 @@ A streaming system built to demonstrate **how-much provenance** through **tempor
 (TIN-based), the paper's design being **backward attribution** (Where-From queries). What it
 actually demonstrates today is narrower, and the gap is spelled out below rather than glossed.
 
-What exists today is the pipeline and the API around it: a Flink job that reads a tweet csv, extracts
-hashtags, attributes every hashtag over event-time tumbling windows, and stores each firing window with
-the per-user counts that produced it. A Spring Boot HTTP API runs the job on a stored dataset and reads
-the results back, so nothing has to open the database file to show a run. See `backend/docs/API.md` for
-the endpoint contract and `backend/README.md` for the reasoning behind it.
+What exists today is the pipeline and the API around it: a Flink job that reads a tweet csv -- kind 1
+reads a second posts csv as a second feed beside it -- extracts hashtags, attributes every hashtag over
+event-time tumbling windows, and stores each firing window with the per-origin counts that produced it
+(`{"M1": a, "M2": b}`: attribution names source vertices, not users). A Spring Boot HTTP API runs the job
+on a stored dataset and reads the results back, so nothing has to open the database file to show a run.
+See `backend/docs/API.md` for the endpoint contract and `backend/README.md` for the reasoning behind it.
 
 That is the how-much half, and only the half. **The backward-attribution traversal is not implemented.**
-A run does now describe itself as a network: `AttributionService` writes the four vertices it builds
-(`K1` source, `M1` map, `W1` window, `S1` sink) into `tin_vertices` and links them in `tin_edges`, and the
-counts are taken where the data actually is -- `BoxRecorder` reports what `K1` and what `M1` hold,
-`InteractionRecorder` what `M1 -> W1` carried, the sink what it is handed -- all of it landing in `tin_states`
-and `tin_interactions` beside the `window_outputs` rows through the one writer.
+A run does now describe itself as a network: the pipeline definition writes the vertices it builds
+(`K1` feed, `S1` source operator, `M1` map, `W1` window, `Sink1` sink; kind 1 mints a second feed chain,
+`K2`, `S2`, `M2`, into the same window) into `tin_vertices` and links them in `tin_edges`, and the
+counts are taken where the data actually is -- `BoxRecorder` reports what each feed, source and map
+vertex holds, `InteractionRecorder` what `M1 -> W1` (and `M2 -> W1`) carried, the sink what it is handed
+-- all of it landing in `tin_states` and `tin_interactions` beside the `window_outputs` rows through the
+one writer.
 `window_outputs.vertex_id` is the same minted `W1`. `GET /runs/{runId}/graph` now hands those four tables
 back as one `{vertices, edges, states, interactions}` body, so a client can draw the network without a
 database driver. What is still missing is using it: no code walks the edges backwards to answer a
@@ -29,9 +32,9 @@ Where-From query, and there is no dashboard. Kafka replay is planned too. See *P
 ### Core Question
 > "Which tweets/users caused this hashtag to trend?"
 
-What the system answers today is the counts behind that question -- who contributed how much to one
-firing window. The Where-From traversal over a temporal interaction network is the target, not the
-current behaviour.
+What the system answers today is the counts behind that question -- how much each upstream map vertex
+contributed to one firing window. The Where-From traversal over a temporal interaction network is the
+target, not the current behaviour.
 
 ### Architecture
 
@@ -60,7 +63,7 @@ FYP-stream-processing/
 |   |-- docs/API.md                     # the HTTP contract clients code against
 |   |-- src/main/java/com/fyp/          # api/ service/ pipeline/ storage/ config/ model/
 |   |-- src/main/resources/             # config.yaml, application.properties, schema.sql
-|   +-- src/test/java/com/fyp/          # 167 tests
+|   +-- src/test/java/com/fyp/          # 173 tests
 |-- data/                               # a clone holds exactly one file, data/uploads/.gitkeep: every
 |                                       # csv, parquet, the duckdb file and cleared-* archives are ignored
 |-- docker/                             # Kafka + Kafka UI for the replay step (not wired yet)
@@ -93,22 +96,24 @@ cd FYP-stream-processing
 backend\run.bat test
 ```
 
-That is the whole check: it compiles and runs 167 tests, and needs no database, no dataset, no Kafka and
+That is the whole check: it compiles and runs 173 tests, and needs no database, no dataset, no Kafka and
 no cluster -- every test builds its own storage under a temporary directory. Expected tail of the output:
 
 ```
-[INFO] Tests run: 167, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 173, Failures: 0, Errors: 0, Skipped: 0
 [INFO] BUILD SUCCESS
 ```
 
 ### Supply a dataset
 
 A clone contains no csv: `data\raw\*.csv` is gitignored, so nothing on disk matches
-`datasets.demo_tweet.file` in `backend/src/main/resources/config.yaml`. Generate one:
+`datasets.demo.file` or its kind-1 companion `datasets.demo_post.file` in
+`backend/src/main/resources/config.yaml`. Generate both:
 
 ```cmd
 python scripts/data/generate_tweet_data.py --dry-run
 python scripts/data/generate_tweet_data.py --records 500 --end "2026-11-05 10:30:00"
+python scripts/data/generate_tweet_data.py --style posts --records 40 --seed 7 --window-size-seconds 60 --out data/raw/demo_post.csv
 ```
 
 That script is one stdlib-only file -- `scripts/data/generate_tweet_data.py`, deleted by `fcc44ef` along
@@ -116,14 +121,17 @@ with the `configs/tweets_config.json` it used to read, with the config folded in
 `RECORDS`, `START`, `END` and `WINDOW_SIZE_SECONDS` at the top of the file are the row count, the
 event-time range and the tumbler: 50 rows, 10:00:00 to 10:05:00 local with `END` exclusive, 60s windows.
 `--records` / `--start` / `--end` / `--window-size-seconds` override them without editing the file, and
-the size has to keep matching `datasets.demo_tweet.window_size_seconds` in config.yaml or the boundaries
-the script reports are not the windows the run fires. The shipped demo_tweet entry uses 60s, the
+the size has to keep matching `datasets.demo.window_size_seconds` in config.yaml or the boundaries
+the script reports are not the windows the run fires. The shipped demo entry uses 60s, the
 generator's default; an entry that sets no window falls back to `pipeline.window_size_seconds`.
 
 It also prints, for every firing window, the `outputCount` and the per-category counts the run should
-store -- the known answer to check against `GET /runs/{runId}`. It writes `data\raw\demo_tweet.csv`,
+store -- the known answer to check against `GET /runs/{runId}`. It writes `data\raw\demo.csv`,
 the path config.yaml already names, and refuses to replace an existing file unless you pass `--force`,
-because nothing in git can bring that upload back.
+because nothing in git can bring that upload back. `--style posts` is the same generator in its second
+feed mode: it writes `data\raw\demo_post.csv` with `meta_user_` ids, the file kind 1 reads as
+`K2 -> S2 -> M2` beside the target csv -- the run needs both files on disk, and an upload replaces only
+the tweets side.
 
 Two rules it enforces come from the Java reader rather than from csv practice: rows are sorted by
 timestamp, because `DatasetScan` refuses an unsorted upload instead of letting monotonic watermarks drop
@@ -131,7 +139,8 @@ events quietly, and no text may contain a comma, because `CsvDatasetLoader` spli
 commas and does no quote handling.
 
 Or skip the file. `python -m frontend.test` uploads a five-row csv it builds in memory, so the HTTP
-route needs nothing on disk at all.
+route needs no tweets csv on disk -- but the run still reads the `demo_post` companion from config, so
+that one file must exist.
 
 ```
 user_id,text,timestamp
@@ -158,7 +167,7 @@ calls below are the whole route, and each id is whatever the call before it prin
 rather than copying the placeholder:
 
 ```cmd
-curl -X POST -H "Content-Type: text/csv" --data-binary @data\raw\demo_tweet.csv "http://localhost:8000/datasets?name=demo_tweet.csv"
+curl -X POST -H "Content-Type: text/csv" --data-binary @data\raw\demo.csv "http://localhost:8000/datasets?name=demo.csv"
 curl http://localhost:8000/datasets
 curl -X POST -H "Content-Type: application/json" -d "{\"datasetId\":\"ds-...\"}" http://localhost:8000/runs
 curl http://localhost:8000/runs/run-...
@@ -168,7 +177,7 @@ curl http://localhost:8000/runs/run-.../graph
 This route wants a csv on disk to upload, so it needs **Supply a dataset** above; the Python client does
 not, because it builds its own bytes in memory. `python frontend\test.py` is those five calls in one go,
 over its own five-tweet fixture, printing the windows and then the graph of the run it just made -- so it
-needs a listening server and nothing else. An unsorted file is refused at upload by `DatasetScan`,
+only needs a listening server and the `demo_post` companion on disk. An unsorted file is refused at upload by `DatasetScan`,
 before anything is stored: the windows are event-time with a monotonic watermark, so unsorted rows would
 answer 200 and silently drop every event that looks late rather than failing the run. Request and
 response bodies are in `backend/docs/API.md`.
@@ -176,7 +185,7 @@ response bodies are in `backend/docs/API.md`.
 ### Run the pipeline without HTTP
 
 ```cmd
-backend\run.bat job demo_tweet 1
+backend\run.bat job demo 1
 ```
 
 The two words replace `datasets.target_dataset` and `pipeline.pipeline_config` from
@@ -216,26 +225,32 @@ request, so `GET /runs` on a cleared database answers `[]`.
 
 ## Known-Answer Test
 
-The five-tweet fixture in `frontend/test.py` is the smallest case that shows how-much provenance:
+The five-tweet fixture in `frontend/test.py`, read beside the committed `demo_post.csv` companion, is
+the smallest case that shows how-much provenance from two feeds:
 
 ```
-Input, one 1-minute window:
+Input, one 1-minute window (the tweets upload):
   user_1: "#DATA is awesome"
   user_3: "#AI is awesome"
   user_2: "#PYTHON is awesome"
   user_1: "#AI is awesome"
   user_2: "#AI is awesome"
+  plus demo_post.csv: 40 posts, 44 tag events (AI 18, DATA 19, UST 7)
 
 Output, as `GET /runs/{runId}` stores it (the extractor upper-cases and drops the `#`):
-  AI      outputCount 3   attribution {user_1: 1, user_2: 1, user_3: 1}
-  DATA    outputCount 1   attribution {user_1: 1}
-  PYTHON  outputCount 1   attribution {user_2: 1}
+  AI      outputCount 21  attribution {M1: 3, M2: 18}
+  DATA    outputCount 20  attribution {M1: 1, M2: 19}
+  PYTHON  outputCount 8   attribution {M1: 1, M2: 7}
+  UST     outputCount 7   attribution {M2: 7}
 ```
 
 Every hashtag is keyed separately, so no filtering step is needed, and the attribution counts sum to the
-`outputCount` of the window. `backend/docs/API.md` documents the JSON this comes back as, and
-`scripts/data/generate_tweet_data.py` prints the same three numbers for whatever file it generates, so a
-larger dataset has a known answer to check too.
+`outputCount` of the window. The attribution keys are the two upstream map vertices -- `M1` the tweets
+extractor, `M2` the posts extractor -- because since 2026-12-28 attribution names source vertices, not
+users, matching the `M1 -> W1` and `M2 -> W1` interactions (see `backend/docs/TIN.md`). A category only
+one feed mentioned carries one key (`UST` names `M2` alone). `backend/docs/API.md` documents the JSON
+this comes back as, and `scripts/data/generate_tweet_data.py` prints the same per-category numbers for
+whatever files it generates, so a larger dataset has a known answer to check too.
 
 ## Datasets
 

@@ -78,25 +78,25 @@ class DuckDbSinkWriterTest {
             writeOne(writer, 7);
 
             assertThat(rowsOf(STATE_STATEMENTS)).containsExactly(
-                    List.of("run-42", "W1", "AI", 7L, 8L, 1, "{\"user_1\":1}", 8L));
+                    List.of("run-42", "W1", "AI", 7L, 8L, 1, "{\"M1\":1}", 8L));
         }
     }
 
     /**
      * The firing describes one edge only -- what left the window for the sink -- because that is the only
-     * interaction an operator can observe about itself. The other two come in as tick records from their own
-     * vertices, so the writer must not invent them from the window's element list again.
+     * interaction an operator can observe about itself. The other edges come in as tick records from
+     * their own vertices, so the writer must not invent them from the window's element list again.
      */
     @Test
     void writesTheSinkInteractionOfEveryResultWithTheVertexThatPassedIt() throws Exception {
         try (DuckDbSinkWriter writer = new DuckDbSinkWriter(sql, chain("run-42"), 1)) {
             writer.write(ProvenanceRecord.ofFiring(firingOf(List.of(
-                    UnifiedEvent.of("user_1", "AI", 7_000L),
-                    UnifiedEvent.of("user_1", "AI", 7_000L),
-                    UnifiedEvent.of("user_2", "AI", 7_500L)))), null);
+                    UnifiedEvent.of("M1", "user_1", "AI", 7_000L),
+                    UnifiedEvent.of("M1", "user_1", "AI", 7_000L),
+                    UnifiedEvent.of("M1", "user_2", "AI", 7_500L)))), null);
 
             assertThat(rowsOf(INTERACTION_STATEMENTS)).containsExactly(
-                    List.of("run-42", "W1", "S1", "AI", 8_000L, 3, "{\"W1\":3}"));
+                    List.of("run-42", "W1", "Sink1", "AI", 8_000L, 3, "{\"W1\":3}"));
         }
     }
 
@@ -109,7 +109,7 @@ class DuckDbSinkWriterTest {
         try (DuckDbSinkWriter writer = new DuckDbSinkWriter(sql, chain("run-42"), 100)) {
             writer.write(ProvenanceRecord.ofState(new State("run-42", "K1", null, 1_000L, 2_000L,
                     4L, new Attribution(Map.of()), 2_000L)), null);
-            writer.write(ProvenanceRecord.ofInteraction(new Interaction("run-42", "K1", "M1", null,
+            writer.write(ProvenanceRecord.ofInteraction(new Interaction("run-42", "K1", "S1", null,
                     2_000L, 4L, new Attribution(Map.of("K1", 4L)))), null);
             writer.flush(true);
 
@@ -117,12 +117,12 @@ class DuckDbSinkWriterTest {
             assertThat(rowsOf(STATE_STATEMENTS)).containsExactly(
                     Arrays.asList("run-42", "K1", null, 1_000L, 2_000L, 4, "{}", 2_000L));
             assertThat(rowsOf(INTERACTION_STATEMENTS)).containsExactly(
-                    Arrays.asList("run-42", "K1", "M1", null, 2_000L, 4, "{\"K1\":4}"));
+                    Arrays.asList("run-42", "K1", "S1", null, 2_000L, 4, "{\"K1\":4}"));
         }
     }
 
     private static RunVertices chain(String runId) {
-        return new RunVertices(runId, "K1", "M1", "W1", "S1");
+        return new RunVertices(runId, "W1", "Sink1");
     }
 
     private static WindowOutput firingOf(List<UnifiedEvent> events) {
@@ -132,7 +132,7 @@ class DuckDbSinkWriterTest {
     /** One tweet, one event, so the two counts agree and only the ids are under test. */
     private static WindowOutput oneEventIn(long windowStart) {
         return new WindowOutput(windowStart, windowStart + 1, "AI", 1L,
-                new Attribution(Map.of("user_1", 1L)));
+                new Attribution(Map.of("M1", 1L)));
     }
 
     private void writeOne(DuckDbSinkWriter writer, int index) {

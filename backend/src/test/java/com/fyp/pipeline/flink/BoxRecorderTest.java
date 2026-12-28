@@ -30,7 +30,7 @@ import com.fyp.model.Tweet;
  */
 class BoxRecorderTest {
 
-    private static final RunVertices CHAIN = new RunVertices("run-1", "K1", "M1", "W1", "S1");
+    private static final RunVertices CHAIN = new RunVertices("run-1", "W1", "Sink1");
 
     /** Four tweets in the first second, one in the third, and nothing at all in the second. */
     private static final List<Tweet> TWEETS = List.of(
@@ -42,7 +42,7 @@ class BoxRecorderTest {
 
     @Test
     void addsEachIntervalToTheBoxWhileItsInteractionStaysWithinItsOwn() throws Exception {
-        List<ProvenanceRecord> rows = run(TWEETS, "M1");
+        List<ProvenanceRecord> rows = run(TWEETS, "K1", null, "S1");
 
         // Two rows for three intervals: the empty second wrote nothing, because Flink does not call a
         // window function for an interval with no elements. That is what keeps an idle minute over a
@@ -53,10 +53,27 @@ class BoxRecorderTest {
                         new State("run-1", "K1", null, 3_000L, 4_000L, 5L, Attribution.empty(), 4_000L));
         assertThat(rows.stream().map(ProvenanceRecord::interaction).filter(Objects::nonNull).toList())
                 .containsExactly(
-                        new Interaction("run-1", "K1", "M1", null, 2_000L, 4L,
+                        new Interaction("run-1", "K1", "S1", null, 2_000L, 4L,
                                 new Attribution(Map.of("K1", 4L))),
-                        new Interaction("run-1", "K1", "M1", null, 4_000L, 1L,
+                        new Interaction("run-1", "K1", "S1", null, 4_000L, 1L,
                                 new Attribution(Map.of("K1", 1L))));
+    }
+
+    /**
+     * A box with an upstream vertex names it, and the value is the box's cumulative quantity -- 5, not
+     * the 1 that arrived in the second interval -- exactly as the interaction beside it carries only its
+     * own delta.
+     */
+    @Test
+    void namesTheVertexThatSuppliedTheBox() throws Exception {
+        List<ProvenanceRecord> rows = run(TWEETS, "S1", "K1", "M1");
+
+        assertThat(rows.stream().map(ProvenanceRecord::state).filter(Objects::nonNull).toList())
+                .containsExactly(
+                        new State("run-1", "S1", null, 1_000L, 2_000L, 4L,
+                                new Attribution(Map.of("K1", 4L)), 2_000L),
+                        new State("run-1", "S1", null, 3_000L, 4_000L, 5L,
+                                new Attribution(Map.of("K1", 5L)), 4_000L));
     }
 
     /**
@@ -65,14 +82,16 @@ class BoxRecorderTest {
      */
     @Test
     void recordsOnlyTheBoxOfAVertexThatWasNotAskedForItsInteraction() throws Exception {
-        List<ProvenanceRecord> rows = run(TWEETS, null);
+        List<ProvenanceRecord> rows = run(TWEETS, "M1", "S1", null);
 
         assertThat(rows).allSatisfy(row -> assertThat(row.interaction()).isNull());
         assertThat(rows).hasSize(2);
         assertThat(rows.get(1).state().quantity()).isEqualTo(5L);
+        assertThat(rows.get(1).state().attribution()).isEqualTo(new Attribution(Map.of("S1", 5L)));
     }
 
-    private List<ProvenanceRecord> run(List<Tweet> tweets, String downstreamVertexId) throws Exception {
+    private List<ProvenanceRecord> run(List<Tweet> tweets, String vertexId, String upstreamVertexId,
+            String downstreamVertexId) throws Exception {
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.setParallelism(1);
 
@@ -83,7 +102,7 @@ class BoxRecorderTest {
                         .withTimestampAssigner(new TweetTimestampAssigner()))
                 .keyBy((KeySelector<Tweet, String>) tweet -> "all")
                 .window(TumblingEventTimeWindows.of(Duration.ofSeconds(1)))
-                .process(new BoxRecorder<>(CHAIN, "K1", downstreamVertexId));
+                .process(new BoxRecorder<>(CHAIN, vertexId, upstreamVertexId, downstreamVertexId));
 
         List<ProvenanceRecord> rows = new ArrayList<>();
         try (var iterator = recorded.executeAndCollect()) {

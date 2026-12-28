@@ -8,13 +8,14 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * How much each source contributed to one window output: the how-much half of provenance, stored in
- * {@code window_outputs.attribution_json} as {@code {"user_1": 3, "user_2": 1}}.
+ * How much each upstream vertex contributed to one window output: the how-much half of provenance,
+ * stored in {@code window_outputs.attribution_json} as {@code {"M1": 3}}.
  *
- * <p>Keys are kept sorted so the JSON for the same attribution is byte-identical across runs, which
- * makes stored rows comparable and tests readable.
+ * <p>Keys are source vertex ids, never users: a state's attribution names the upstream operator that
+ * supplied it, and deeper traversal over the edges is a query. Keys are kept sorted so the JSON for the
+ * same attribution is byte-identical across runs, which makes stored rows comparable and tests readable.
  *
- * @param sourceQuantities quantity contributed per source id
+ * @param sourceQuantities quantity contributed per source vertex id
  */
 public record Attribution(Map<String, Long> sourceQuantities) {
 

@@ -13,7 +13,7 @@ import java.util.Locale;
  * silently accepted config value.
  */
 public enum PipelineKind {
-    DEMO_TWEET(1, "demo_tweet"),
+    DEMO(1, "demo"),
     TWITTER_X(2, "twitter_x"),
     NEXMARK(3, "nexmark");
 

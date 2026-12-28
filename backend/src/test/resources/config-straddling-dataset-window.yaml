@@ -1,9 +1,9 @@
 datasets:
-  target_dataset: "demo_tweet"
+  target_dataset: "demo"
 
-  demo_tweet:
+  demo:
     description: "tweets"
-    file: "data/raw/demo_tweet.csv"
+    file: "data/raw/demo.csv"
     window_size_seconds: 16
 
   nexmark:

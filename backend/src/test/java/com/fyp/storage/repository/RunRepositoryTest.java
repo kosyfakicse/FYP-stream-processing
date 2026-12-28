@@ -19,7 +19,7 @@ class RunRepositoryTest {
 
     private static final Instant STARTED = Instant.parse("2026-11-14T10:20:30Z");
     private static final RunContext RUN =
-            new RunContext("run-20261114-1020-a7f3", STARTED, "demo_tweet", "{\"pipeline\":{}}");
+            new RunContext("run-20261114-1020-a7f3", STARTED, "demo", "{\"pipeline\":{}}");
 
     private final RecordingExecutor sql = new RecordingExecutor();
     private final RunRepository repository = new RunRepository(sql);
@@ -32,7 +32,7 @@ class RunRepositoryTest {
         assertThat(call.sql()).isEqualTo("INSERT INTO runs (run_id, started_at, dataset, config_json,"
                 + " provenance_enabled) VALUES (?, ?, ?, ?, ?)");
         assertThat(call.args()).isEqualTo(List.of("run-20261114-1020-a7f3",
-                RunRepository.toTimestamp(STARTED), "demo_tweet", "{\"pipeline\":{}}", true));
+                RunRepository.toTimestamp(STARTED), "demo", "{\"pipeline\":{}}", true));
     }
 
     @Test
@@ -50,7 +50,7 @@ class RunRepositoryTest {
     @Test
     void readsTheRunBackAsAContext() {
         sql.queueRows(new Row(List.of("run-20261114-1020-a7f3", RunRepository.toTimestamp(STARTED),
-                "demo_tweet", "{\"pipeline\":{}}")));
+                "demo", "{\"pipeline\":{}}")));
 
         Optional<RunContext> found = repository.findByRunId("run-20261114-1020-a7f3");
 
@@ -91,7 +91,7 @@ class RunRepositoryTest {
         sql.queueRows(new Row(List.of("run-20261116-0000-0002", RunRepository.toTimestamp(STARTED),
                         RunRepository.toTimestamp(STARTED.plusSeconds(1)), "ds-20261116-0931-4e11")),
                 new Row(List.of("run-20261116-0000-0001", RunRepository.toTimestamp(STARTED),
-                        RunRepository.toTimestamp(STARTED.plusSeconds(1)), "demo_tweet")));
+                        RunRepository.toTimestamp(STARTED.plusSeconds(1)), "demo")));
 
         assertThat(repository.findAll()).extracting(Run::runId)
                 .containsExactly("run-20261116-0000-0002", "run-20261116-0000-0001");
@@ -107,7 +107,7 @@ class RunRepositoryTest {
 
     @Test
     void rejectsATimestampColumnThatIsNotATimestamp() {
-        sql.queueRows(new Row(List.of("run-1", "not a timestamp", "demo_tweet", "{}")));
+        sql.queueRows(new Row(List.of("run-1", "not a timestamp", "demo", "{}")));
 
         assertThat(org.assertj.core.api.Assertions.catchThrowableOfType(
                 () -> repository.findByRunId("run-1"), IllegalStateException.class))

@@ -18,9 +18,9 @@ class WindowOutputRepositoryTest {
     private final WindowOutputRepository repository = new WindowOutputRepository(sql);
 
     private static final WindowOutput PYTHON = new WindowOutput(1_000L, 2_000L, "PYTHON", 3L,
-            new Attribution(Map.of("user_1", 1L, "user_2", 2L)));
+            new Attribution(Map.of("M1", 3L)));
     private static final WindowOutput JAVA = new WindowOutput(1_000L, 2_000L, "JAVA", 1L,
-            new Attribution(Map.of("user_3", 1L)));
+            new Attribution(Map.of("M1", 1L)));
 
     @Test
     void writesEveryOutputInOneBatchWithRunIdAndVertexAttached() {
@@ -35,9 +35,9 @@ class WindowOutputRepositoryTest {
         List<?> rows = batch.args();
         assertThat(rows).hasSize(2);
         assertThat(rows.get(0)).isEqualTo(List.of("run-20261114-1836-a7f3", "W1", "PYTHON", 1_000L,
-                2_000L, 3, "{\"user_1\":1,\"user_2\":2}"));
+                2_000L, 3, "{\"M1\":3}"));
         assertThat(rows.get(1)).isEqualTo(List.of("run-20261114-1836-a7f3", "W1", "JAVA", 1_000L,
-                2_000L, 1, "{\"user_3\":1}"));
+                2_000L, 1, "{\"M1\":1}"));
     }
 
     @Test
@@ -48,7 +48,7 @@ class WindowOutputRepositoryTest {
 
     @Test
     void readsRowsBackAsWindowOutputs() {
-        sql.queueRows(new Row(List.of(1_000L, 2_000L, "PYTHON", 3, "{\"user_1\":1,\"user_2\":2}")));
+        sql.queueRows(new Row(List.of(1_000L, 2_000L, "PYTHON", 3, "{\"M1\":3}")));
 
         List<WindowOutput> outputs = repository.findByRunId("run-20261114-1836-a7f3");
 

@@ -2,6 +2,7 @@ package com.fyp.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -9,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,15 +38,22 @@ import com.fyp.storage.repository.WindowOutputRepository;
 
 /**
  * CSV in, DuckDB file out, results read back by run id. This is the test that would notice a
- * regression anywhere between the loader and the sink.
+ * regression anywhere between the loaders and the sink, and it runs the kind-1 demo as it ships: two
+ * feeds ({@code K1 -> S1 -> M1} tweets, {@code K2 -> S2 -> M2} posts) converging on one window.
  */
 class AttributionPipelineEndToEndTest {
 
+    /** The target feed: four tweets, five events. */
     private static final String CSV = "user_id,text,timestamp\n"
             + "user_1,Loving #python today,1000\n"
             + "user_2,#python is awesome,1200\n"
             + "user_3,Check out #java,1400\n"
             + "user_4,#python and #streaming,1600\n";
+
+    /** The companion meta-mimic feed kind 1 reads beside its target: two posts, three events. */
+    private static final String POST_CSV = "user_id,text,timestamp\n"
+            + "meta_user_1,Sharing #python,1100\n"
+            + "meta_user_2,#java and #python,1300\n";
 
     @TempDir
     Path tempDir;
@@ -58,12 +67,16 @@ class AttributionPipelineEndToEndTest {
     void setUp() throws IOException {
         datasetCsv = tempDir.resolve("tweets.csv");
         Files.writeString(datasetCsv, CSV, StandardCharsets.UTF_8);
+        Path postCsv = tempDir.resolve("demo_post.csv");
+        Files.writeString(postCsv, POST_CSV, StandardCharsets.UTF_8);
         Path dbFile = tempDir.resolve("attribution.duckdb");
         jdbcUrl = DuckDbExecutor.urlFor(dbFile);
 
         config = new AppConfig(
-                new DatasetConfig("demo_tweet",
-                        new DatasetEntry("test data", datasetCsv.toString(), null), null, null, null),
+                new DatasetConfig("demo",
+                        new DatasetEntry("test data", datasetCsv.toString(), null),
+                        new DatasetEntry("test posts", postCsv.toString(), null),
+                        null, null, null),
                 new PipelineConfig("1", new FlinkConfig(1), 1, 1, 1, 100, dbFile.toString()),
                 new ApplicationConfig(tempDir.resolve("uploads").toString(), 0));
 
@@ -82,7 +95,7 @@ class AttributionPipelineEndToEndTest {
             assertThat(results.outputs())
                     .extracting(WindowOutput::category)
                     .containsExactly("JAVA", "PYTHON", "STREAMING");
-            assertThat(results.totalCounted()).isEqualTo(5);
+            assertThat(results.totalCounted()).isEqualTo(8);
 
             WindowOutput python = results.outputs().stream()
                     .filter(output -> output.category().equals("PYTHON"))
@@ -90,9 +103,9 @@ class AttributionPipelineEndToEndTest {
                     .orElseThrow();
             assertThat(python.windowStart()).isEqualTo(1_000L);
             assertThat(python.windowEnd()).isEqualTo(2_000L);
-            assertThat(python.outputCount()).isEqualTo(3);
-            assertThat(python.attribution())
-                    .isEqualTo(new Attribution(Map.of("user_1", 1L, "user_2", 1L, "user_4", 1L)));
+            assertThat(python.outputCount()).isEqualTo(5);
+            // Both maps fed this category: three tweet events from M1 and two post events from M2.
+            assertThat(python.attribution()).isEqualTo(new Attribution(Map.of("M1", 3L, "M2", 2L)));
         }
     }
 
@@ -108,7 +121,7 @@ class AttributionPipelineEndToEndTest {
             assertThatThrownBy(() -> service.run(datasetCsv))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("nexmark")
-                    .hasMessageContaining("1 (demo_tweet)");
+                    .hasMessageContaining("1 (demo)");
 
             service.ensureSchema();
             assertThat(new RunRepository(executor).findAll()).isEmpty();
@@ -116,9 +129,10 @@ class AttributionPipelineEndToEndTest {
     }
 
     /**
-     * The run records which operators it used and what each of them held. Two of the state rows are the
-     * boxes the source and the map carry -- tag-blind, cumulative, with no user map because neither
-     * operator ever held one -- and three are the windows, which is what a firing reports about itself.
+     * The run records the two chains it used and what each box held. Six of the state rows are the
+     * boxes the two feeds, two source operators and two maps carry -- tag-blind and cumulative, with
+     * each non-feed box naming the vertex that supplied it and each feed's left empty because nothing
+     * feeds it -- and three are the windows, which is what a firing reports about itself.
      */
     @Test
     void recordsTheOperatorsAndTheBoxOfEveryVertexThatHasOne() throws Exception {
@@ -127,13 +141,19 @@ class AttributionPipelineEndToEndTest {
             ProvenanceRepository provenance = new ProvenanceRepository(executor);
 
             assertThat(provenance.findVertices(runId)).extracting(Vertex::vertexType)
-                    .containsExactlyInAnyOrder("source", "map", "window", "sink");
+                    .containsExactlyInAnyOrder("feed", "feed", "source", "source", "map", "map",
+                            "window", "sink");
             assertThat(provenance.findVertices(runId)).extracting(Vertex::description)
-                    .contains("csv dataset demo_tweet (4 rows)",
+                    .contains("twitter-mimic tweets, csv dataset demo (4 rows)",
+                            "meta-mimic posts, csv dataset demo_post (2 rows)",
+                            "ingest and unify, one record per row",
+                            "tweet hashtag extractor, one event per hashtag",
+                            "post hashtag extractor, one event per hashtag",
                             "duckdb sink, window_outputs, tin_interactions and tin_states");
             assertThat(provenance.findEdges(runId))
                     .extracting(edge -> edge.sourceVertex() + "->" + edge.targetVertex())
-                    .containsExactly("K1->M1", "M1->W1", "W1->S1");
+                    .containsExactlyInAnyOrder("K1->S1", "S1->M1", "K2->S2", "S2->M2", "M1->W1",
+                            "M2->W1", "W1->Sink1");
 
             List<State> windows = provenance.findStates(runId).stream()
                     .filter(state -> state.vertexId().equals("W1")).toList();
@@ -144,26 +164,57 @@ class AttributionPipelineEndToEndTest {
                 assertThat(state.firedAt()).isEqualTo(2_000L);
                 assertThat(state.quantity()).isEqualTo(state.attribution().total());
             });
+            assertThat(windowOf(windows, "JAVA").attribution())
+                    .isEqualTo(new Attribution(Map.of("M1", 1L, "M2", 1L)));
+            assertThat(windowOf(windows, "PYTHON").attribution())
+                    .isEqualTo(new Attribution(Map.of("M1", 3L, "M2", 2L)));
+            // Only the tweets feed named this tag, so its attribution names M1 alone.
+            assertThat(windowOf(windows, "STREAMING").attribution())
+                    .isEqualTo(new Attribution(Map.of("M1", 1L)));
 
-            // Invariant 4, and the one that used to be unprovable: the source's own box, not a count
-            // inferred from the events that survived the extractor.
-            assertThat(boxOf(provenance.findStates(runId), "K1")).satisfies(state -> {
+            // Invariant 4, and the one that used to be unprovable: each feed's own box, not a count
+            // inferred from the events that survived its extractor. The source operator's box is the
+            // same traffic, read where the records leave S1 or S2.
+            List<State> states = provenance.findStates(runId);
+            assertThat(boxOf(states, "K1")).satisfies(state -> {
                 assertThat(state.category()).isNull();
                 assertThat(state.quantity()).isEqualTo(4L);
                 assertThat(state.attribution()).isEqualTo(Attribution.empty());
             });
-            assertThat(boxOf(provenance.findStates(runId), "M1")).satisfies(state -> {
+            assertThat(boxOf(states, "S1")).satisfies(state -> {
+                assertThat(state.category()).isNull();
+                assertThat(state.quantity()).isEqualTo(4L);
+                assertThat(state.attribution()).isEqualTo(new Attribution(Map.of("K1", 4L)));
+            });
+            assertThat(boxOf(states, "M1")).satisfies(state -> {
                 assertThat(state.quantity()).isEqualTo(5L);
+                // The map's value is the box's own quantity (events), not the S1 -> M1 interaction (4
+                // tweets): the extractor is where one row became more than one event.
+                assertThat(state.attribution()).isEqualTo(new Attribution(Map.of("S1", 5L)));
+            });
+            assertThat(boxOf(states, "K2")).satisfies(state -> {
+                assertThat(state.category()).isNull();
+                assertThat(state.quantity()).isEqualTo(2L);
                 assertThat(state.attribution()).isEqualTo(Attribution.empty());
+            });
+            assertThat(boxOf(states, "S2")).satisfies(state -> {
+                assertThat(state.category()).isNull();
+                assertThat(state.quantity()).isEqualTo(2L);
+                assertThat(state.attribution()).isEqualTo(new Attribution(Map.of("K2", 2L)));
+            });
+            assertThat(boxOf(states, "M2")).satisfies(state -> {
+                assertThat(state.quantity()).isEqualTo(3L);
+                assertThat(state.attribution()).isEqualTo(new Attribution(Map.of("S2", 3L)));
             });
         }
     }
 
     /**
-     * Each interaction is measured where it happens, so the units of the two edges stay distinct: four
-     * tweets went over {@code K1 -> M1} and five hashtag events over {@code M1 -> W1}, because one of
-     * those tweets names two hashtags. The first count used to be inferred from the events that survived
-     * the extractor, which is why it could only ever equal the second.
+     * Each interaction is measured where it happens, so the units of the edges stay distinct: four
+     * tweets went over {@code K1 -> S1} and {@code S1 -> M1}, five hashtag events over {@code M1 -> W1},
+     * and on the posts arm two rows and three events over {@code K2 -> S2}, {@code S2 -> M2} and
+     * {@code M2 -> W1}. The first count used to be inferred from the events that survived the extractor,
+     * which is why it could only ever equal the second.
      */
     @Test
     void recordsEachInteractionWhereItHappened() throws Exception {
@@ -171,22 +222,46 @@ class AttributionPipelineEndToEndTest {
             String runId = service.run(datasetCsv);
             List<Interaction> interactions = new ProvenanceRepository(executor).findInteractions(runId);
 
-            assertThat(interactions).hasSize(7);
-            Interaction intoTheMap = interactionOn(interactions, "K1", "M1", null);
+            assertThat(interactions).hasSize(12);
+            Interaction intoTheSource = interactionOn(interactions, "K1", "S1", null);
+            assertThat(intoTheSource.quantity()).isEqualTo(4L);
+            assertThat(intoTheSource.attribution()).isEqualTo(new Attribution(Map.of("K1", 4L)));
+            Interaction intoTheMap = interactionOn(interactions, "S1", "M1", null);
             assertThat(intoTheMap.quantity()).isEqualTo(4L);
-            assertThat(intoTheMap.attribution()).isEqualTo(new Attribution(Map.of("K1", 4L)));
+            assertThat(intoTheMap.attribution()).isEqualTo(new Attribution(Map.of("S1", 4L)));
+            Interaction intoTheSecondSource = interactionOn(interactions, "K2", "S2", null);
+            assertThat(intoTheSecondSource.quantity()).isEqualTo(2L);
+            assertThat(intoTheSecondSource.attribution())
+                    .isEqualTo(new Attribution(Map.of("K2", 2L)));
+            Interaction intoTheSecondMap = interactionOn(interactions, "S2", "M2", null);
+            assertThat(intoTheSecondMap.quantity()).isEqualTo(2L);
+            assertThat(intoTheSecondMap.attribution()).isEqualTo(new Attribution(Map.of("S2", 2L)));
 
-            assertThat(interactions).filteredOn(row -> row.sourceVertex().equals("M1"))
-                    .extracting(Interaction::quantity)
-                    .containsExactlyInAnyOrder(1L, 3L, 1L);
-            assertThat(interactions).filteredOn(row -> row.sourceVertex().equals("M1"))
-                    .extracting(Interaction::attribution)
-                    .containsOnly(new Attribution(Map.of("M1", 1L)), new Attribution(Map.of("M1", 3L)));
+            List<Interaction> fromTweetMap = interactions.stream()
+                    .filter(row -> row.sourceVertex().equals("M1") && row.targetVertex().equals("W1"))
+                    .toList();
+            assertThat(fromTweetMap).extracting(Interaction::category, Interaction::quantity)
+                    .containsExactlyInAnyOrder(tuple("JAVA", 1L), tuple("PYTHON", 3L),
+                            tuple("STREAMING", 1L));
+            assertThat(fromTweetMap).extracting(row -> row.attribution().sourceQuantities().keySet())
+                    .containsOnly(Set.of("M1"));
+
+            List<Interaction> fromPostMap = interactions.stream()
+                    .filter(row -> row.sourceVertex().equals("M2")).toList();
+            assertThat(fromPostMap).extracting(Interaction::targetVertex).containsOnly("W1");
+            assertThat(fromPostMap).extracting(Interaction::category, Interaction::quantity)
+                    .containsExactlyInAnyOrder(tuple("JAVA", 1L), tuple("PYTHON", 2L));
+            assertThat(fromPostMap).allSatisfy(row -> assertThat(row.attribution())
+                    .isEqualTo(new Attribution(Map.of("M2", row.quantity()))));
 
             // The sink was handed exactly what the window counted, which is the pair a checker compares.
             assertThat(interactions).filteredOn(row -> row.sourceVertex().equals("W1"))
-                    .extracting(Interaction::quantity)
-                    .containsExactlyInAnyOrder(1L, 3L, 1L);
+                    .extracting(Interaction::targetVertex)
+                    .containsOnly("Sink1");
+            assertThat(interactions).filteredOn(row -> row.sourceVertex().equals("W1"))
+                    .extracting(Interaction::category, Interaction::quantity)
+                    .containsExactlyInAnyOrder(tuple("JAVA", 2L), tuple("PYTHON", 5L),
+                            tuple("STREAMING", 1L));
 
             assertThat(interactions).allSatisfy(row -> {
                 assertThat(row.timestamp()).isEqualTo(2_000L);
@@ -197,6 +272,11 @@ class AttributionPipelineEndToEndTest {
 
     private static State boxOf(List<State> states, String vertexId) {
         return states.stream().filter(state -> state.vertexId().equals(vertexId))
+                .findFirst().orElseThrow();
+    }
+
+    private static State windowOf(List<State> windows, String category) {
+        return windows.stream().filter(state -> state.category().equals(category))
                 .findFirst().orElseThrow();
     }
 
@@ -226,13 +306,13 @@ class AttributionPipelineEndToEndTest {
             // vertex ids are scoped to a run rather than to the database.
             ProvenanceRepository provenance = new ProvenanceRepository(executor);
             assertThat(provenance.findVertices(first)).extracting(Vertex::vertexId)
-                    .containsExactlyInAnyOrder("K1", "M1", "W1", "S1");
+                    .containsExactlyInAnyOrder("K1", "S1", "M1", "K2", "S2", "M2", "W1", "Sink1");
             assertThat(provenance.findVertices(second)).extracting(Vertex::vertexId)
-                    .containsExactlyInAnyOrder("K1", "M1", "W1", "S1");
-            assertThat(provenance.findStates(first)).hasSize(5);
-            assertThat(provenance.findStates(second)).hasSize(5);
-            assertThat(provenance.findInteractions(first)).hasSize(7);
-            assertThat(provenance.findInteractions(second)).hasSize(7);
+                    .containsExactlyInAnyOrder("K1", "S1", "M1", "K2", "S2", "M2", "W1", "Sink1");
+            assertThat(provenance.findStates(first)).hasSize(9);
+            assertThat(provenance.findStates(second)).hasSize(9);
+            assertThat(provenance.findInteractions(first)).hasSize(12);
+            assertThat(provenance.findInteractions(second)).hasSize(12);
         }
     }
 
@@ -245,8 +325,8 @@ class AttributionPipelineEndToEndTest {
             RunContext recorded = runs.findByRunId(runId).orElseThrow();
 
             assertThat(recorded.runId()).isEqualTo(runId);
-            assertThat(recorded.dataset()).isEqualTo("demo_tweet");
-            assertThat(recorded.configJson()).contains("\"target_dataset\":\"demo_tweet\"");
+            assertThat(recorded.dataset()).isEqualTo("demo");
+            assertThat(recorded.configJson()).contains("\"target_dataset\":\"demo\"");
             assertThat(executor.query("SELECT finished_at FROM runs WHERE run_id = ?", List.of(runId))
                     .get(0).getObject(0)).isNotNull();
         }

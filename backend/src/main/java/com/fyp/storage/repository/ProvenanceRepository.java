@@ -114,9 +114,9 @@ public final class ProvenanceRepository {
     }
 
     /**
-     * {@code Arrays.asList}, not {@code List.of}: the tag-blind rows -- {@code K1}'s and {@code M1}'s
-     * boxes, and the {@code K1 -> M1} interaction -- have no hashtag to name, and {@code List.of} rejects a
-     * null instead of storing the absence.
+     * {@code Arrays.asList}, not {@code List.of}: the tag-blind rows -- the feed, source and map boxes,
+     * and the feed -> source and source -> map interactions -- have no hashtag to name, and
+     * {@code List.of} rejects a null instead of storing the absence.
      */
     private static List<Object> interactionParams(Interaction interaction) {
         return Arrays.asList(interaction.runId(), interaction.sourceVertex(), interaction.targetVertex(),
