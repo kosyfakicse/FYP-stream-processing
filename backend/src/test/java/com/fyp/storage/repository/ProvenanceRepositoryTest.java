@@ -25,17 +25,16 @@ import com.fyp.storage.impl.RecordingExecutor;
  */
 class ProvenanceRepositoryTest {
 
-    private static final Vertex K1 = new Vertex("K1", "run-a", "source", "csv dataset demo_tweet");
+    private static final Vertex K1 = new Vertex("K1", "run-a", "source", "csv dataset demo");
     private static final Vertex W1 = new Vertex("W1", "run-a", "window", "60s tumbling count");
     private static final Edge K1_TO_W1 = new Edge("run-a", "K1", "W1");
     private static final State PYTHON = new State("run-a", "W1", "PYTHON", 1_000L, 2_000L, 3L,
-            new Attribution(Map.of("user_1", 1L, "user_2", 2L)), 2_000L);
+            new Attribution(Map.of("M1", 3L)), 2_000L);
     private static final State JAVA = new State("run-a", "W1", "JAVA", 1_000L, 2_000L, 1L,
-            new Attribution(Map.of("user_3", 1L)), 2_000L);
-    private static final Attribution PYTHON_TOTALS =
-            new Attribution(Map.of("user_1", 1L, "user_2", 2L));
+            new Attribution(Map.of("M1", 1L)), 2_000L);
+    private static final Attribution PYTHON_TOTALS = new Attribution(Map.of("M1", 3L));
     private static final Interaction PYTHON_IN = new Interaction("run-a", "K1", "M1", "PYTHON",
-            2_000L, 2L, new Attribution(Map.of("user_1", 1L, "user_2", 1L)));
+            2_000L, 2L, new Attribution(Map.of("K1", 2L)));
     private static final Interaction PYTHON_OUT = new Interaction("run-a", "M1", "W1", "PYTHON",
             2_000L, 3L, PYTHON_TOTALS);
 

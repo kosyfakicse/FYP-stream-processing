@@ -4,7 +4,7 @@ rem One script for the things you do all day in this project.
 rem   run.bat            same as `run.bat job` with no words: run what config.yaml selects
 rem   run.bat job [DATASET] [CONFIG]
 rem                      compile, then run the pipeline; DATASET picks a datasets entry and CONFIG
-rem                      the pipeline definition (1, 2, 3 or a name such as demo_tweet); each word
+rem                      the pipeline definition (1, 2, 3 or a name such as demo); each word
 rem                      missing falls back to config.yaml
 rem   run.bat compile    compile only
 rem   run.bat serve      compile, then start the HTTP API (POST /runs); port from application.properties
@@ -29,17 +29,8 @@ cd /d "%~dp0"
 set "JAVA_HOME=C:\Program Files\Eclipse Adoptium\jdk-17.0.21.9-hotspot"
 set "PATH=%JAVA_HOME%\bin;%PATH%"
 
-rem Quoted `call "mvn"` / `call "mvn.cmd"` does not run Maven on this machine: PATH also
-rem has the Unix `bin\mvn` script, and cmd then skips `mvn.cmd`. A full path works.
-set "MVNCMD="
-for /d %%d in ("%USERPROFILE%\.m2\wrapper\dists\apache-maven-3.9.9\*") do if exist "%%~d\bin\mvn.cmd" set "MVNCMD=%%~d\bin\mvn.cmd"
-if not defined MVNCMD (
-  for /f "delims=" %%i in ('where mvn.cmd 2^>nul') do if not defined MVNCMD set "MVNCMD=%%i"
-)
-if not defined MVNCMD (
-  echo Maven was not found. Install Maven or put mvn.cmd on PATH.
-  exit /b 1
-)
+set "MVNCMD=mvn"
+for /d %%d in ("%USERPROFILE%\.m2\wrapper\dists\apache-maven-3.9.9\*") do set "MVNCMD=%%~d\bin\mvn.cmd"
 
 echo java:  %JAVA_HOME%
 echo maven: %MVNCMD%

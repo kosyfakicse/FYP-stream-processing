@@ -12,8 +12,8 @@ import java.util.Map;
  * <p>{@code timestamp} is the interval's own end, the same instant {@code tin_states.fired_at} records for
  * the box that produced it, so a state row and its interaction rows line up without joining on the interval.
  *
- * <p>Its {@code attribution} names the vertex on the other side of the edge, never a user. The two key
- * domains are compared on quantity only -- see {@code docs/TIN.md}, "keys follow the box".
+ * <p>Its {@code attribution} is {@code {source_vertex: quantity}}, the same vertex-keyed form a window
+ * state's attribution carries, so a state row and the interactions into it compare map to map.
  *
  * @param quantity total passed over the edge, the sum of {@code attribution}
  */
@@ -21,11 +21,11 @@ public record Interaction(String runId, String sourceVertex, String targetVertex
         long timestamp, long quantity, Attribution attribution) {
 
     /**
-     * What the sink was handed for one fired window: the {@code W1 -> S1} interaction.
+     * What the sink was handed for one fired window: the {@code W1 -> Sink1} interaction.
      *
-     * <p>This is the only interaction the firing can describe. The other two edges of the chain are
+     * <p>This is the only interaction the firing can describe. The other edges of the topology are
      * measured at their own upstream operators now, because the window's element list knows nothing about a
-     * tweet that named no hashtag -- inferring {@code K1 -> M1} from it was the defect that counted one
+     * tweet that named no hashtag -- inferring {@code K1 -> S1} from it was the defect that counted one
      * observation four times.
      */
     public static Interaction ofFiring(RunVertices chain, WindowOutput output) {

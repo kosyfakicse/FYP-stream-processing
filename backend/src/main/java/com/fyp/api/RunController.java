@@ -83,9 +83,9 @@ public class RunController {
     }
 
     /**
-     * {@code category} is null for the rows no hashtag keys -- the source and map boxes, and the
-     * {@code K1 -> M1} interaction -- because the column answers which hashtag a row is about, which is a
-     * question those rows were never asked.
+     * {@code category} is null for the rows no hashtag keys -- the feed, source operator and map boxes,
+     * and the {@code K1 -> S1} and {@code S1 -> M1} interactions -- because the column answers which
+     * hashtag a row is about, which is a question those rows were never asked.
      */
     public record StateResponse(String vertexId, String category, long timeStart, long timeEnd,
             long quantity, Map<String, Long> attribution, long firedAt) {

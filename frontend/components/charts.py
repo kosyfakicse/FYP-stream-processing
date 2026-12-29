@@ -927,6 +927,50 @@ def tin_network_links(vertices: list, edges: list) -> list:
     ]
 
 
+_COLUMN_ORDER = ("feed", "source", "map", "filter", "window", "sink")
+_PREFIX_COLUMN = {"K": "feed", "S": "source", "M": "map", "F": "filter", "W": "window"}
+
+
+def _vertex_column(vertex: dict) -> str:
+    """Column for one stored vertex: K, S, M, W, or Sink."""
+    kind = vertex.get("vertexType") or ""
+    if kind in _COLUMN_ORDER:
+        return kind
+    vid = str(vertex.get("vertexId") or "")
+    if vid.startswith("Sink"):
+        return "sink"
+    return _PREFIX_COLUMN.get(vid[:1], "source")
+
+
+def _column_positions(vertices: list, ids: list[str]) -> dict[str, tuple[float, float]]:
+    """Place each operator letter in its own column, stacked when a letter has two feeds."""
+    by_id = {vertex.get("vertexId"): vertex for vertex in vertices if vertex.get("vertexId")}
+    columns: list[list[str]] = []
+    placed = set()
+    for column in _COLUMN_ORDER:
+        members = sorted(
+            (vid for vid in ids if vid in by_id and _vertex_column(by_id[vid]) == column),
+        )
+        if members:
+            columns.append(members)
+            placed.update(members)
+    leftover = [vid for vid in ids if vid not in placed]
+    if leftover:
+        columns.append(leftover)
+
+    x_left, x_right = 70.0, 590.0
+    y_mid, y_gap = 140.0, 100.0
+    col_count = max(len(columns), 1)
+    positions: dict[str, tuple[float, float]] = {}
+    for col_index, members in enumerate(columns):
+        x = x_left if col_count == 1 else x_left + col_index * ((x_right - x_left) / (col_count - 1))
+        row_count = len(members)
+        for row, vid in enumerate(members):
+            y = y_mid if row_count == 1 else y_mid + (row - (row_count - 1) / 2) * y_gap
+            positions[vid] = (x, y)
+    return positions
+
+
 def tin_network_spec(
     vertices: list,
     edges: list,
@@ -934,21 +978,23 @@ def tin_network_spec(
     highlighted: set | None = None,
     highlighted_edges: set | None = None,
 ) -> dict:
-    """Directed operator graph. Nodes sit left to right in stored chain order."""
+    """Directed operator graph. Each letter sits in its own column."""
     highlighted = highlighted or set()
     highlighted_edges = highlighted_edges or set()
     by_id = {vertex.get("vertexId"): vertex for vertex in vertices if vertex.get("vertexId")}
     ids = tin_network_node_ids(vertices, ordered_ids)
+    positions = _column_positions(vertices, ids)
 
-    count = max(len(ids), 1)
     nodes = []
-    for index, vid in enumerate(ids):
+    for vid in ids:
         vertex = by_id[vid]
         lit = vid in highlighted
+        x, y = positions.get(vid, (70.0, 140.0))
         nodes.append({
             "name": vid,
-            "x": 80 + index * (520 / max(count - 1, 1)),
-            "y": 180,
+            "x": x,
+            "y": y,
+            "fixed": True,
             "symbolSize": 62 if lit else 54,
             "value": vertex.get("vertexType") or "",
             "itemStyle": {

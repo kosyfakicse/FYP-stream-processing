@@ -1,11 +1,20 @@
 # Provenance queries
 
+> **Since 2026-12-28 the stored `attribution` map is `{source vertex: quantity}` -- `{"M1": n}` on a
+> `window_outputs` row, or `{"M1": a, "M2": b}` when both kind-1 feeds fired.** The queries below were
+> written against the older contributor-keyed reading and are kept as definitions of the five query
+> types; the worked examples beside each dataset were computed from the dataset files under that
+> reading. `QueryEngine` is unchanged and reads whatever keys the map holds, so a current kind-1 run
+> shows `M1` and `M2` as the only contributors a Backward or Forward query finds (kind 2 shows `M1`
+> alone). See `TIN.md`, "What changed on 2026-12-28".
+
 A provenance query answers a question about one finished run by reading the rows that run stored.
 Almost everything below reads `window_outputs`: one row per fired (window, category), carrying
-`output_count` and `attribution` -- a map from each contributor to the number of events it put into
-that row. The five query types are the TIN reference's five; they are implemented in
-`QueryEngine` (`frontend/components/query_engine.py`) and surfaced by the five tabs of the
-Query & Lineage page (`frontend/pages/2_Query.py`).
+`output_count` and `attribution` -- under the original design a map from each contributor to the
+number of events it put into that row, now the source-vertex map named above. The five query types
+are the TIN reference's five; they are implemented in `QueryEngine`
+(`frontend/components/query_engine.py`) and surfaced by the five tabs of the Query & Lineage page
+(`frontend/pages/2_Query.py`).
 
 Each query type reads one or more of the four event roles -- timestamp, category, contributor,
 quantity -- that `DATASETS.md` maps onto columns per dataset. The dataset sections below give one
@@ -70,8 +79,9 @@ window gives no finer trend than 60s, and a day-sized window none finer than a d
 page draws these as a bipartite network: contributors on one side, categories on the other.
 
 **Note.** Two different flows exist in this system and the page shows the first: the contributor ->
-category flow above (from `window_outputs`), and the operator-level flow `K1 -> M1 -> W1 -> S1` kept
-in `tin_interactions` and served by `GET /runs/{runId}/graph` (see `API.md`).
+category flow above (from `window_outputs`), and the operator-level flow kept in `tin_interactions`
+and served by `GET /runs/{runId}/graph` (see `API.md`): kind 1 has two feed chains converging on one
+window, `K1 -> S1 -> M1 -> W1` and `K2 -> S2 -> M2 -> W1`, then `W1 -> Sink1`.
 
 ## Versioning
 
@@ -91,14 +101,18 @@ nothing to compare, and the page reports exactly that instead of drawing an empt
 
 ## Worked examples
 
-The three datasets differ in exactly the ways the queries care about: `demo_tweet` is one small
+The three datasets differ in exactly the ways the queries care about: `demo` is one small
 window, `twitter_x` is many sparse day windows, and `nyc_taxi` is a month of dense day windows.
 
-### demo_tweet -- kind 1, one 60s window
+### demo -- kind 1, one 60s window
 
-The fixture is 51 tweets spanning 59 seconds: **57 events** (one per hashtag occurrence) in a single
+The fixture is 50 tweets spanning 59 seconds: **57 events** (one per hashtag occurrence) in a single
 window, `2026-11-05T02:00:00Z` to `02:01:00Z`, across three categories -- DATA 29, AI 21, UST 7.
-The demo csv has no contributor column beyond `user_id`, which is the contributor role.
+The demo csv has no contributor column beyond `user_id`, which is the contributor role. Since the
+second feed (2026-12-28) a kind-1 run also reads `demo_post.csv` into the same 60-second window -- 40
+posts, 44 events (AI 18, DATA 19, UST 7) -- so a current run's window rows hold the combined counts:
+AI 39 `{"M1": 21, "M2": 18}`, DATA 48 `{"M1": 29, "M2": 19}`, UST 14 `{"M1": 7, "M2": 7}`. The table
+below was computed from the tweets file alone, under the contributor-keyed reading.
 
 | query | answer from this file |
 |---|---|
@@ -108,7 +122,11 @@ The demo csv has no contributor column beyond `user_id`, which is the contributo
 | Flow | user_1 -> DATA 20, user_2 -> AI 8, user_3 -> AI 7 (summed over the two categories each appears in). |
 | Versioning | Not answerable here: one window per category, so the page reports "Not enough windows to compare". |
 
-### twitter_x -- kind 2, 86400s day windows
+### twitter_x -- kind 2, day-window worked example
+
+These numbers were computed from the file on 86400s day windows; the shipped `twitter_x` entry now
+sets 604800s (one week), so a current run merges consecutive active days into weekly rows and the
+per-day figures below no longer match a new run's `window_outputs` directly.
 
 1,000 posts make **519 events** over 318 active days; the busiest categories are GAZA (17 events),
 FREEPALESTINE (15) and CEASEFIRENOW (12). Most days in the five-year span have no events and write no

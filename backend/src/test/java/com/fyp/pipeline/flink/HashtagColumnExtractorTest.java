@@ -12,7 +12,7 @@ import com.fyp.model.UnifiedEvent;
 
 class HashtagColumnExtractorTest {
 
-    private final HashtagColumnExtractor extractor = new HashtagColumnExtractor();
+    private final HashtagColumnExtractor extractor = new HashtagColumnExtractor("M1");
 
     @Test
     void readsTheJsonArrayIntoTheSameUpperCaseDomainAsTheKindOneExtractor() {
@@ -43,8 +43,8 @@ class HashtagColumnExtractorTest {
         List<UnifiedEvent> events = flatten(new TwitterXPost("user_a", "[\"python\",\"AI\"]", 1_600L));
 
         assertThat(events).containsExactly(
-                new UnifiedEvent("user_a@1600#PYTHON", "user_a", 1L, "PYTHON", 1_600L),
-                new UnifiedEvent("user_a@1600#AI", "user_a", 1L, "AI", 1_600L));
+                new UnifiedEvent("M1@user_a@1600#PYTHON", "user_a", 1L, "PYTHON", 1_600L, "M1"),
+                new UnifiedEvent("M1@user_a@1600#AI", "user_a", 1L, "AI", 1_600L, "M1"));
     }
 
     @Test

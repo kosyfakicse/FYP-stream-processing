@@ -1,7 +1,6 @@
 package com.fyp.pipeline.flink;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.List;
 import java.util.Map;
@@ -15,11 +14,11 @@ import com.fyp.model.WindowOutput;
 class CategoryAttributionFunctionTest {
 
     @Test
-    void sumsEachSourceSeparatelyAndCountsEveryEvent() {
+    void sumsEveryEventUnderItsOriginMapAndCountsEveryEvent() {
         List<UnifiedEvent> events = List.of(
-                UnifiedEvent.of("user_1", "PYTHON", 1_000L),
-                UnifiedEvent.of("user_2", "PYTHON", 1_200L),
-                UnifiedEvent.of("user_2", "PYTHON", 1_400L));
+                UnifiedEvent.of("M1", "user_1", "PYTHON", 1_000L),
+                UnifiedEvent.of("M1", "user_2", "PYTHON", 1_200L),
+                UnifiedEvent.of("M1", "user_2", "PYTHON", 1_400L));
 
         WindowOutput output = CategoryAttributionFunction.aggregate("PYTHON", 1_000L, 2_000L, events);
 
@@ -27,21 +26,42 @@ class CategoryAttributionFunctionTest {
         assertThat(output.windowStart()).isEqualTo(1_000L);
         assertThat(output.windowEnd()).isEqualTo(2_000L);
         assertThat(output.outputCount()).isEqualTo(3);
-        assertThat(output.attribution().sourceQuantities()).containsExactly(
-                Map.entry("user_1", 1L), Map.entry("user_2", 2L));
+        assertThat(output.attribution().sourceQuantities()).containsExactly(Map.entry("M1", 3L));
         assertThat(output.attribution().total()).isEqualTo(3);
+    }
+
+    /**
+     * The kind-1 fan-in: two maps emit into one window, so its attribution carries one key per map that
+     * actually fired, never a key for a map that did not.
+     */
+    @Test
+    void groupsEachMapUnderItsOwnSourceKey() {
+        List<UnifiedEvent> events = List.of(
+                UnifiedEvent.of("M1", "user_1", "PYTHON", 1_000L),
+                UnifiedEvent.of("M2", "meta_user_1", "PYTHON", 1_100L),
+                UnifiedEvent.of("M1", "user_2", "PYTHON", 1_200L),
+                UnifiedEvent.of("M2", "meta_user_2", "PYTHON", 1_300L),
+                UnifiedEvent.of("M2", "meta_user_2", "PYTHON", 1_400L));
+
+        WindowOutput output = CategoryAttributionFunction.aggregate("PYTHON", 1_000L, 2_000L, events);
+
+        assertThat(output.outputCount()).isEqualTo(5);
+        assertThat(output.attribution().sourceQuantities())
+                .containsExactly(Map.entry("M1", 2L), Map.entry("M2", 3L));
+        assertThat(output.attribution().toJson()).isEqualTo("{\"M1\":2,\"M2\":3}");
+        assertThat(output.attribution().total()).isEqualTo(5);
     }
 
     @Test
     void addsQuantitiesRatherThanCountingRows() {
         List<UnifiedEvent> events = List.of(
-                new UnifiedEvent("e1", "user_1", 7L, "PYTHON", 1_000L),
-                new UnifiedEvent("e2", "user_1", 3L, "PYTHON", 1_200L));
+                new UnifiedEvent("e1", "user_1", 7L, "PYTHON", 1_000L, "M1"),
+                new UnifiedEvent("e2", "user_1", 3L, "PYTHON", 1_200L, "M1"));
 
         WindowOutput output = CategoryAttributionFunction.aggregate("PYTHON", 1_000L, 2_000L, events);
 
         assertThat(output.outputCount()).isEqualTo(2);
-        assertThat(output.attribution().quantityOf("user_1")).isEqualTo(10L);
+        assertThat(output.attribution().quantityOf("M1")).isEqualTo(10L);
     }
 
     /**
@@ -53,20 +73,21 @@ class CategoryAttributionFunctionTest {
     @Test
     void countsEveryEventItIsGivenWithoutCollapsingRepeats() {
         List<UnifiedEvent> events = List.of(
-                UnifiedEvent.of("user_1", "PYTHON", 1_000L),
-                UnifiedEvent.of("user_1", "PYTHON", 1_000L),
-                UnifiedEvent.of("user_2", "PYTHON", 1_200L));
+                UnifiedEvent.of("M1", "user_1", "PYTHON", 1_000L),
+                UnifiedEvent.of("M1", "user_1", "PYTHON", 1_000L),
+                UnifiedEvent.of("M1", "user_2", "PYTHON", 1_200L));
 
         WindowOutput output = CategoryAttributionFunction.aggregate("PYTHON", 1_000L, 2_000L, events);
 
         assertThat(output.outputCount()).isEqualTo(3);
-        assertThat(output.attribution().quantityOf("user_1")).isEqualTo(2L);
+        assertThat(output.attribution().quantityOf("M1")).isEqualTo(3L);
         assertThat(output.attribution().total()).isEqualTo(3);
     }
 
     @Test
     void anEmptyWindowStillReportsZeroSources() {
-        WindowOutput output = CategoryAttributionFunction.aggregate("PYTHON", 1_000L, 2_000L, List.of());
+        WindowOutput output = CategoryAttributionFunction.aggregate("PYTHON", 1_000L, 2_000L,
+                List.of());
 
         assertThat(output.outputCount()).isZero();
         assertThat(output.attribution().sourceQuantities()).isEmpty();
@@ -74,9 +95,9 @@ class CategoryAttributionFunctionTest {
 
     @Test
     void writesAttributionAsSortedJsonAndReadsItBack() {
-        Attribution attribution = new Attribution(Map.of("user_2", 1L, "user_1", 3L));
+        Attribution attribution = new Attribution(Map.of("M2", 1L, "M1", 3L));
 
-        assertThat(attribution.toJson()).isEqualTo("{\"user_1\":3,\"user_2\":1}");
+        assertThat(attribution.toJson()).isEqualTo("{\"M1\":3,\"M2\":1}");
         assertThat(Attribution.fromJson(attribution.toJson())).isEqualTo(attribution);
     }
 

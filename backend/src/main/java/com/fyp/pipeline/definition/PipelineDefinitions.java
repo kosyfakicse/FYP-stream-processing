@@ -1,7 +1,7 @@
 package com.fyp.pipeline.definition;
 
 import com.fyp.config.PipelineKind;
-import com.fyp.pipeline.definition.impl.DemoTweetPipeline;
+import com.fyp.pipeline.definition.impl.DemoPipeline;
 import com.fyp.pipeline.definition.impl.TwitterXPipeline;
 import com.fyp.pipeline.definition.interfaces.IPipelineDefinition;
 
@@ -22,10 +22,10 @@ public final class PipelineDefinitions {
      */
     public static IPipelineDefinition of(PipelineKind kind) {
         return switch (kind) {
-            case DEMO_TWEET -> new DemoTweetPipeline();
+            case DEMO -> new DemoPipeline();
             case TWITTER_X -> new TwitterXPipeline();
             case NEXMARK -> throw new IllegalStateException("pipeline_config '" + kind.key()
-                    + "' is declared but has no pipeline yet; the runnable shapes are 1 (demo_tweet)"
+                    + "' is declared but has no pipeline yet; the runnable shapes are 1 (demo)"
                     + " and 2 (twitter_x)");
         };
     }

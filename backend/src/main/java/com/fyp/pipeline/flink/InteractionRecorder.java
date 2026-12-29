@@ -20,9 +20,8 @@ import com.fyp.model.UnifiedEvent;
  * measurement rather than a copy: the same number used to be derived from the window's own element list
  * after the fact, which left the graph unable to tell a filtered event from a dropped one.
  *
- * <p>{@code attribution} names the vertex on the other side of the edge, not a user, because that is the
- * only origin this operator can honestly claim. Per-contributor splits live on the window's state row and
- * on {@code window_outputs}. See {@code docs/TIN.md}, "keys follow the box".
+ * <p>{@code attribution} is {@code {fromVertex: quantity}}, the same vertex-keyed form the window's
+ * state row and {@code window_outputs} carry. Users are never attribution keys. See {@code docs/TIN.md}.
  *
  * <p>An interval with no events never fires, so a hashtag that said nothing in a tick says nothing here.
  */

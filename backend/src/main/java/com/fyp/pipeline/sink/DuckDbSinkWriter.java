@@ -22,9 +22,9 @@ import com.fyp.storage.repository.WindowOutputRepository;
  * flush is no longer a side effect hidden in a map function.
  *
  * <p>Every flush writes three tables: the window results, the interactions and the states. A fired window
- * contributes one row to each table plus its own {@code W1 -> S1} interaction, and a tick record contributes
- * the one row it observed at its own vertex, so both reach storage through this one path and cannot
- * disagree about what a window counted.
+ * contributes one row to each table plus its own {@code W1 -> Sink1} interaction, and a tick record
+ * contributes the one row it observed at its own vertex, so both reach storage through this one path and
+ * cannot disagree about what a window counted.
  *
  * <p>The batching seam is {@link ISqlExecutor}, so a batch can be inspected without a database.
  */
@@ -101,7 +101,7 @@ public final class DuckDbSinkWriter implements SinkWriter<ProvenanceRecord> {
         buffer.clear();
     }
 
-    /** What left the window for the sink. The other two edges of the chain report from their own operators. */
+    /** What left the window for the sink. The other edges report from their own operators. */
     private List<Interaction> interactionsOf(List<WindowOutput> batch) {
         return batch.stream().map(firing -> Interaction.ofFiring(chain, firing)).toList();
     }

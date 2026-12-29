@@ -21,18 +21,18 @@ not have to go through either; it can open the file itself.
 
 | Path | Status |
 |------|--------|
-| CSV dataset -> hashtags -> event-time tumbling windows -> per-source attribution -> DuckDB | working, see `AttributionJob` |
-| Pipeline kinds: `pipeline_config` 1 (`demo_tweet`, hashtags in the tweet body) and 2 (`twitter_x`, the dump's `hashtags` column) | working; `run.bat job twitter_x 2` reads the X dump, sorts it by `date_posted` and maps `user_posted` + `hashtags` to events. 3 (`nexmark`) is declared and refused before a run row |
+| CSV dataset(s) -> hashtags -> event-time tumbling windows -> source-vertex attribution (`{"M1": n}` from one feed, `{"M1": a, "M2": b}` when both feeds fired) -> DuckDB | working, see `AttributionJob` |
+| Pipeline kinds: `pipeline_config` 1 (`demo`, hashtags in the tweet body, two feeds) and 2 (`twitter_x`, the dump's `hashtags` column) | working; kind 1 builds `K1 -> S1 -> M1` from its tweets csv and `K2 -> S2 -> M2` from the `demo_post` companion, both converging on one window. `run.bat job twitter_x 2` reads the X dump, sorts it by `date_posted` and maps `user_posted` + `hashtags` to events. 3 (`nexmark`) is declared and refused before a run row |
 | `runs` + `window_outputs` writes and run-scoped retrieval | working |
 | `datasets` rows + the uploads directory (`DatasetRepository`) | working, `/datasets` POST, GET, GET-by-id, DELETE |
 | `POST /runs` (`{"datasetId": ...}` in, run id out) over Spring Boot | working, see `run.bat serve` |
 | `GET /runs` and `GET /runs/{runId}` (the run rows, and one run with every window it fired) | working |
 | Kafka source | not wired; config has no kafka block yet (see `docs` in the repo root) |
-| Provenance graph: `tin_vertices` + `tin_edges` per run, and a `tin_states` row for what each box holds | working. `K1`'s and `M1`'s boxes and every `W1` firing; `runs.provenance_enabled` is written as `true` |
-| `tin_interactions` -- what an edge carried, counted on that edge | working: `K1 -> M1` in tweets (`category` is `null` there), `M1 -> W1` in hashtag events, `W1 -> S1` the results the sink was handed -- one row per (edge, interval[, category]) |
-| The three intervals (`window_size_seconds`, `state_tick_seconds`, `interaction_tick_seconds`) | working: each dataset entry sets its own window (demo_tweet 60s, twitter_x 86400s because its posts sit hours apart), and `pipeline.window_size_seconds` is the fallback for entries that set none. Ticks are 60s, and a tick that does not divide any configured window is refused when the config is read. `W1` cannot be snapshotted mid-window yet -- see `docs/TIN.md` |
+| Provenance graph: `tin_vertices` + `tin_edges` per run, and a `tin_states` row for what each box holds | working. `K1`'s, `S1`'s and `M1`'s boxes (and `K2`/`S2`/`M2` in kind 1) and every `W1` firing; `runs.provenance_enabled` is written as `true` |
+| `tin_interactions` -- what an edge carried, counted on that edge | working: `K1 -> S1` and `S1 -> M1` in tweets (and `K2 -> S2`, `S2 -> M2` in posts on kind 1; `category` is `null` there), `M1 -> W1` (and `M2 -> W1`) in hashtag events, `W1 -> Sink1` the results the sink was handed -- one row per (edge, interval[, category]) |
+| The three intervals (`window_size_seconds`, `state_tick_seconds`, `interaction_tick_seconds`) | working: each dataset entry sets its own window (demo 60s, twitter_x 604800s because its posts sit days apart), `demo_post` inherits the run's window, and `pipeline.window_size_seconds` is the fallback for entries that set none. Ticks are 60s, and a tick that does not divide any configured window is refused when the config is read. `W1` cannot be snapshotted mid-window yet -- see `docs/TIN.md` |
 | `GET /runs/{runId}/graph` -- the four `tin_*` tables as one `{vertices, edges, states, interactions}` body | working, see `docs/API.md`. `run.bat graph <runId>` prints the same four tables straight out of the database and `frontend/test.py` now prints this route's body, so both reads are exercised; neither is a display -- the Streamlit dashboard is still not started |
-| The four invariants of `docs/TIN.md` checked against stored rows | working: `ProvenanceInvariantTest` runs 1 to 3 over a fixture whose ticks are finer than its window, and `AttributionPipelineEndToEndTest` reads `K1`'s box against the csv row count for 4 |
+| The four invariants of `docs/TIN.md` checked against stored rows | working: `ProvenanceInvariantTest` runs 1 to 3 over a fixture whose ticks are finer than its window, and `AttributionPipelineEndToEndTest` reads the final `K1`/`S1` and `K2`/`S2` boxes against each csv's row count for 4 |
 | Streamlit dashboard | not started |
 
 ## Requirements
@@ -64,11 +64,11 @@ run.bat test
 run.bat job
 
 :: or override both selections for one run: a datasets entry, then a pipeline definition
-run.bat job demo_tweet 1
+run.bat job demo 1
 ```
 
 Step 2 is the gate. The suite starts a real Flink MiniCluster in-process and writes to real DuckDB
-files under JUnit temp directories, so all 167 tests passing means the JDK, Flink and the DuckDB driver
+files under JUnit temp directories, so all 173 tests passing means the JDK, Flink and the DuckDB driver
 all line up -- and it never opens `../data/attribution.duckdb`, so it runs while the API server is up.
 [Tests](#tests) says what each class covers.
 
@@ -161,7 +161,7 @@ backend/src/main/
     |                     # ProvenanceRecord, Vertex, Edge, State, Interaction, RunVertices, RunGraph
     |-- pipeline/
     |   |-- definition/     # IPipelineDefinition + BuiltPipeline in interfaces/, PipelineDefinitions
-    |   |                   # (kind -> class), impl/DemoTweetPipeline and impl/TwitterXPipeline
+    |   |                   # (kind -> class), impl/DemoPipeline and impl/TwitterXPipeline
     |   |-- loader/         # CsvDatasetLoader -> List<Tweet> (demo shape), TwitterXDatasetLoader ->
     |   |                   # List<TwitterXPost> (quoted CSV, ISO dates, sorted), DatasetScan
     |   |                   # (upload check), DatasetFormatException
@@ -169,7 +169,7 @@ backend/src/main/
     |   |                   # and TwitterXTimestampAssigner, CategoryAttributionFunction,
     |   |                   # BoxRecorder (a vertex's box per interval), InteractionRecorder (an edge's
     |   |                   # traffic per interval)
-    |   |-- graph/          # ProvenanceGraph: mints K1/M1/F1/W1/S1 for one run and links them
+    |   |-- graph/          # ProvenanceGraph: mints K1/S1/M1/K2/S2/M2/F1/W1/Sink1 (per-type counters)
     |   `-- sink/           # DuckDbSink + DuckDbSinkWriter (Sink V2, batch 100)
     `-- storage/            # SchemaInitializer + Dataset, Row, Run, RunResults
         |-- impl/           # DuckDbExecutor, the JDBC implementation of ISqlExecutor
@@ -189,32 +189,41 @@ attached (`RecordingExecutor`).
 
 ## Provenance Capture
 
-A run describes itself in all four `tin_*` tables. `AttributionService` mints one vertex per operator it
-adds -- `K1` the csv source, `M1` the hashtag extractor, `W1` the window, `S1` the sink -- and connects
-them in the same order, so the topology is recorded where it is built rather than reconstructed from the
-results afterwards. The four ids then travel to the sink inside one `RunVertices` record, and one flush
+A run describes itself in all four `tin_*` tables. The pipeline definition mints one vertex per operator it
+adds -- `K1` the csv feed, `S1` the source operator (ingest and unify), `M1` the hashtag extractor, `W1` the
+window, `Sink1` the sink -- and connects them in the same order, so the topology is recorded where it is built rather than reconstructed from the
+results afterwards. Kind 1 mints two feed chains the same way -- `K1 -> S1 -> M1` for tweets and
+`K2 -> S2 -> M2` for the `demo_post` posts -- and both connect into the one `W1 -> Sink1`. The run,
+window and sink ids then travel to the sink inside one `RunVertices` record; each chain's feed, source
+and map ids go straight to the recorders it builds. One flush
 still writes all three result tables, so a firing's `window_outputs` row, its `tin_states` row and its
-`W1 -> S1` interaction cannot disagree. Ids come only
-from `ProvenanceGraph` -- nothing in `pipeline/`, `service/` or `storage/` spells one out -- so a second
-map operator is `M2` and a second chain is `K2` with nothing else to edit. (`model/TINs.java` is the
+`W1 -> Sink1` interaction cannot disagree. Ids come only
+from `ProvenanceGraph` -- nothing in `pipeline/`, `service/` or `storage/` spells one out -- because it
+counts per operator type: a second chain is `K2`, `S2`, `M2` with nothing else to edit, which is exactly
+what kind 1's posts feed is. (`model/TINs.java` is the
 standalone prototype of the reference schema and names its own vertices in memory; the pipeline does not
 read it.)
 
 Each number is now taken where the data carrying it is. `BoxRecorder` sits on the stream into an operator
-and writes two things per interval: the box -- `K1`'s rows read so far, `M1`'s events emitted so far, both
-cumulative -- and the interaction out of it. `InteractionRecorder` sits on the keyed stream into the window
-and writes one row per hashtag per interval. The firing writes only its own `W1 -> S1` row, which is the
-honest claim: the sink is what the window handed it. So `K1 -> M1` counts *tweets*, hashtag-free included,
+and writes two things per interval: the box -- `K1`'s rows read so far, `S1`'s the same rows as the source
+vertex, `M1`'s events emitted so far, all cumulative -- and the interaction out of it. `InteractionRecorder` sits on the keyed stream into the window
+and writes one row per hashtag per interval. The firing writes only its own `W1 -> Sink1` row, which is the
+honest claim: the sink is what the window handed it. Kind 1 wires the four observers once per feed chain
+(`K1/S1/M1` and `K2/S2/M2`). So `K1 -> S1` (and `S1 -> M1`) counts *tweets*, hashtag-free included,
 while `M1 -> W1` counts *events* -- the two differ whenever one tweet names more than one tag, and that gap
-is something a client can now read instead of infer. All three row kinds are stamped with the end of the
-interval they describe.
+is something a client can now read instead of infer; the posts arm reads the same way against its own csv.
+Each event carries the map that emitted it as `originVertex`, which is what a kind-1 window's attribution
+splits by: `{"M1": a, "M2": b}`, with a key only for each map that fired. All three row kinds are stamped
+with the end of the interval they describe.
 
 What the sink is handed is `ProvenanceRecord`: three kinds -- a fired window, one vertex's state over one
 interval, one interaction over one edge -- over one stream, because one writer opens DuckDB (the file
 allows one read-write process, and the retry protection is one flush plus a natural unique key).
-`AttributionService` builds four branches over the same two streams and `union(...)`s them into that sink,
-which is what keeps `BoxRecorder` from needing a connection of its own. Event time is stamped on the source
-stream, before the extractor, so a stage upstream of the window can be bucketed by interval at all.
+`AttributionService` unions the branches the definition returns into that sink: four per feed chain (the
+feed, source and map boxes and the map -> window interaction recorder) plus the firing branch, so nine for
+kind 1 and five for kind 2, which is what keeps `BoxRecorder` from needing a connection of its own. Event
+time is stamped on each source stream, before the extractor, so a stage upstream of the window can be
+bucketed by interval at all.
 
 Five deliberate deviations from the TIN reference schema, each one a place the document predates this
 job, listed in `schema.sql`:
@@ -226,14 +235,14 @@ job, listed in `schema.sql`:
    second run collides on key `1`.
 2. `category` holds the hashtag each row was keyed by. The reference document predates hashtag keying,
    so two hashtags in one window would otherwise be indistinguishable -- on `window_outputs`,
-   `tin_states` and `tin_interactions` alike, since `W1` is one vertex that fires one state and three
-   interactions per (window, category).
+   `tin_states` and `tin_interactions` alike, since `W1` is one vertex that fires one state and one
+   `W1 -> Sink1` interaction per (window, category).
 3. `tin_vertices` is keyed by `(run_id, vertex_id)`, not `vertex_id`. Ids are minted per run by counting
    operator types, so every run calls its window operator `W1` and a global key would reject the second.
 4. Natural `UNIQUE` keys on the tables a run writes. The JDBC sink is at-least-once, so a retried batch
    has to collide with something rather than land as an extra row.
-5. `category` is nullable on `tin_states` and `tin_interactions`, because a `K1` or `M1` row is about
-   tweets rather than one hashtag. `window_outputs` keeps `NOT NULL` -- every row there is one hashtag's
+5. `category` is nullable on `tin_states` and `tin_interactions`, because a `K1`, `S1` or `M1` row (and
+   `K2`, `S2`, `M2` in kind 1) is about rows and events rather than one hashtag. `window_outputs` keeps `NOT NULL` -- every row there is one hashtag's
    result. The measured cost: DuckDB treats two null categories as distinct, so the key in 4 does not
    collide for those rows and `UNIQUE NULLS NOT DISTINCT` does not parse on this driver.
    `ProvenanceRepositoryTest` asserts the hole instead of hiding it.
@@ -245,9 +254,9 @@ job, listed in `schema.sql`:
 run.bat job
 
 :: the same job with both selections overridden: a datasets entry and a pipeline definition
-run.bat job demo_tweet 1
+run.bat job demo 1
 
-:: kind 2 over the X dump, day windows from its twitter_x entry
+:: kind 2 over the X dump, week windows from its twitter_x entry
 run.bat job twitter_x 2
 
 :: compile only
@@ -300,7 +309,7 @@ reads the `mainClass` property, not `exec.mainClass`:
 ```cmd
 mvn compile exec:exec "-DmainClass=com.fyp.ApiApplication"
 mvn compile exec:exec "-DmainClass=com.fyp.GraphReport" "-DrunId=run-20261122-1725-2282"
-mvn compile exec:exec "-DjobDataset=demo_tweet" "-DjobPipeline=1"
+mvn compile exec:exec "-DjobDataset=demo" "-DjobPipeline=1"
 ```
 
 If `mvn` is not on `PATH`, use the copy `run.bat` prints at the top of every run
@@ -309,10 +318,10 @@ If `mvn` is not on `PATH`, use the copy `run.bat` prints at the top of every run
 Expected output of a run, after the Flink shutdown noise:
 
 ```
-run-20261114-1516-3fa4: 3 window outputs, 57 hashtag events counted from demo_tweet.csv
-[1793844000000,1793844060000) AI         count=21   {"user_1":4,"user_2":10,"user_3":7}
-[1793844000000,1793844060000) DATA       count=18   {"user_1":3,"user_2":8,"user_3":7}
-[1793844000000,1793844060000) UST        count=18   {"user_1":5,"user_2":5,"user_3":8}
+run-20261114-1516-3fa4: 3 window outputs, 101 hashtag events counted
+[1793844000000,1793844060000) AI         count=39   {"M1":21,"M2":18}
+[1793844000000,1793844060000) DATA       count=48   {"M1":29,"M2":19}
+[1793844000000,1793844060000) UST        count=14   {"M1":7,"M2":7}
 ```
 
 Use `exec:exec`, **not** `exec:java`. `exec:java` runs inside the Maven JVM and cannot pass the
@@ -321,7 +330,14 @@ fails with a parameter-marshalling error.
 
 `run.bat graph <runId>` is the read-only half: no job, no rows written, and the same four tables
 `GET /runs/{runId}/graph` returns. It is the route that shows what the capture actually stored, because
-`run.bat` itself prints only `window_outputs`. This is real output from `..\data\attribution.duckdb`:
+`run.bat` itself prints only `window_outputs`. This is real output from `..\data\attribution.duckdb`,
+recorded on 2026-11-22 when the chain was still four vertices (`K1 -> M1 -> W1 -> S1`); an old run keeps
+the ids it was written with. A run after the first 2026-12-28 change (the `S1` source operator) read back
+as five vertices (`K1`, `M1`, `S1`, `Sink1`, `W1`), four edges, six states and eight interactions -- an
+`S1` box holding the same 50 rows as `K1` and an `S1 -> M1` interaction beside `K1 -> S1`. After the
+second 2026-12-28 change (the `demo_post` second feed) the same run has eight vertices (`K1`, `K2`, `M1`,
+`M2`, `S1`, `S2`, `Sink1`, `W1`), seven edges, nine states (six boxes plus the three `W1` firings) and
+13 interactions; `docs/API.md` shows that full graph. The old sample is kept as recorded:
 
 ```
 run-20261122-1725-2282: 4 vertices, 3 edges, 5 states, 7 interactions
@@ -354,10 +370,21 @@ W1 -> S1   | DATA     | ts=1793844060000  | qty=29    | {"W1":29}
 W1 -> S1   | UST      | ts=1793844060000  | qty=7     | {"W1":7}
 ```
 
+A run after the later 2026-12-28 attribution change also carries `{"M1":21}`, `{"M1":29}` and
+`{"M1":7}` on its `W1` state rows instead of the user-keyed maps shown above, and the source and
+map boxes name the vertex feeding them (`S1` holds `{"K1":50}`, `M1` holds `{"S1":57}`); the
+sample is kept as the old four-vertex run it was recorded from. With the second feed the same rows gain
+the posts arm: `K2`'s box is 40 rows (`{}`), `S2` holds `{"K2":40}`, `M2` holds `{"S2":44}`, and the
+`W1` rows carry per-origin maps -- AI 39 `{"M1":21,"M2":18}`, DATA 48 `{"M1":29,"M2":19}`, UST 14
+`{"M1":7,"M2":7}` -- each beside an `M2 -> W1` interaction of the same shape.
+
 Read the two unit halves against each other: `K1` held 50 tweets and passed 50 over `K1 -> M1`, while
 `M1` held 57 events because one tweet naming two hashtags is two events -- the 21 + 29 + 7 of the three
-`M1 -> W1` rows. A `-` in the category column is a `null`, which means that row's operator was never keyed
-by hashtag; it is not missing data. An id that never ran says so and lists the ids this database does hold.
+`M1 -> W1` rows; the posts csv repeats the arithmetic at 40 rows, 44 events (18 + 19 + 7). In the
+current chain each feed's rows are read by its `K`, carried over `K -> S` and `S -> M`, and held by its
+`S` box before its `M` turns them into events. A `-` in the category column is
+a `null`, which means that row's operator was never keyed by hashtag; it is not missing data. An id that
+never ran says so and lists the ids this database does hold.
 
 It refuses while a server is listening on the port in `application.properties`, because DuckDB allows one
 process per file -- read those rows over HTTP instead while `run.bat serve` is up.
@@ -502,13 +529,16 @@ Four decisions here, all of them there to keep the read honest rather than conve
 - **The 404 comes from `runs`, not from `tin_vertices`.** An id with no topology rows but a run row is a
   run that broke before the topology write, and it answers `200` with empty arrays. The existence check
   is the same one `GET /runs/{runId}` uses, so the two cannot disagree about whether a run happened.
-- **`vertices` comes back sorted by id, and ids are strings** -- so `S1` precedes `W1`. Ordered by
+- **`vertices` comes back sorted by id, and ids are strings** -- so `K1`, `M1`, `S1`, `Sink1`, `W1` is the
+  order: `S1` precedes `Sink1`, which precedes `W1`. Ordered by
   `vertex_id` because that is what makes two runs' rows comparable in a test; a caller that wants
-  pipeline order walks `edges` from the `source` vertex.
+  pipeline order walks `edges` from the `feed` vertex (`K1`).
 - **A state row means what its vertex holds, which is not one thing yet.** `W1`'s rows are fired windows,
   so `states` filtered to `W1` still duplicates `windows` -- deliberately, since it is the same measurement
-  written by the same flush. `K1`'s and `M1`'s rows are running boxes, cumulative over the run, with an
-  empty `attribution` because neither operator ever held a per-user tally. That asymmetry is the reason the
+  written by the same flush. `K1`'s, `S1`'s and `M1`'s rows are running boxes, cumulative over the run; a box's
+  `attribution` names the vertex feeding it -- `S1` holds `{"K1": n}`, `M1` holds `{"S1": n}`, and only `K1`'s is
+  `{}` because nothing feeds the feed. The value is the box's own quantity, so `M1`'s is events and outruns the
+  `S1 -> M1` interaction's records. That asymmetry is the reason the
   endpoint returns four arrays rather than one joined table: a `quantity` only means something next to the
   `vertexId` that measured it.
 
@@ -519,7 +549,7 @@ bytes are written verbatim to `dataset.uploads_dir` under a fresh id and a `data
 was stored. Nothing runs, so the call is fast and returns before any window is computed.
 
 ```cmd
-curl -X POST -H "Content-Type: text/csv" --data-binary @..\data\raw\demo_tweet.csv "http://localhost:8000/datasets?name=october.csv"
+curl -X POST -H "Content-Type: text/csv" --data-binary @..\data\raw\demo.csv "http://localhost:8000/datasets?name=october.csv"
 ```
 
 ```json
@@ -575,7 +605,7 @@ run.bat test
 mvn -Dtest=AttributionPipelineEndToEndTest test
 ```
 
-167 tests: pure ones for config, hashtag extraction, CSV loading and attribution arithmetic; MiniCluster
+173 tests: pure ones for config, hashtag extraction, CSV loading and attribution arithmetic; MiniCluster
 ones for the window firing and for the two recorders -- `BoxRecorderTest` is the one that notices if a box
 ever stops accumulating across intervals, `InteractionRecorderTest` the one that notices if a hashtag which
 said nothing in a tick starts writing a row about it; `RecordingExecutor` ones for batch shape and SQL,
@@ -586,9 +616,9 @@ themselves, that the interactions of one chain read back in edge order, that a r
 is rejected when the row carries a hashtag, and that it is *not* rejected when the column is null --
 DuckDB treats two nulls as distinct, so the retry guard covers the hashtag-bearing rows only); and
 `AttributionPipelineEndToEndTest`, which runs CSV to a real DuckDB file in a temp directory twice to
-prove two runs coexist -- including their own `K1`/`M1`/`W1`/`S1`, their own five states and their own
-seven interactions; `TwitterXPipelineEndToEndTest`, the kind-2 version: an out-of-order X-shaped csv
-into day windows, where a tagless post is counted by `K1`'s box and not carried over `M1 -> W1`; and
+prove two runs coexist -- including their own `K1`/`S1`/`M1`, `K2`/`S2`/`M2`, `W1` and `Sink1`, their own nine states and their own
+twelve interactions; `TwitterXPipelineEndToEndTest`, the kind-2 version: an out-of-order X-shaped csv
+into day windows, where a tagless post is counted by `K1`'s and `S1`'s boxes and not carried over `M1 -> W1`; and
 `ProvenanceInvariantTest`, which runs invariants 1 to 3 of `docs/TIN.md` over those
 stored rows -- a box's growth against the edge carrying its unit, a window's count against the sum of the
 ticks that fed it, a firing's state against what the sink was handed. Its fixture is the only one whose
@@ -608,11 +638,11 @@ their service and use `standaloneSetup`, so they check status codes and body sha
 HTTP into a temp DuckDB and a temp uploads directory -- that is the one that notices a broken bean or a
 converter that cannot serialise a record, and it is what proves the upload -> run-by-id -> read-the-run
 back chain works end to end. Its success test reads the graph of the run it just made and counts the
-rows the job actually wrote -- four vertices, three edges, and five rows across `states` and
-`interactions` per window -- plus the two facts a client reads them for: the `K1` and `M1` rows arrive
-with `category: null` and an empty `attribution`, and the `K1 -> M1` interaction is one row of tweets rather
-than one per hashtag. So a sink that stopped reporting provenance, or a recorder that drifted back to
-user keys, fails there rather than only in a repository test.
+rows the job actually wrote -- eight vertices, seven edges, eight states and nine interactions -- plus
+the two facts a client reads them for: the six box rows arrive
+with `category: null` and an `attribution` naming the vertex feeding them (`{}` for `K1`/`K2`, `{"K1": 3}` for `S1`, `{"S1": 3}` for `M1`, and the posts arm at 1), and the `K1 -> S1` and `S1 -> M1` interactions are one
+row of tweets each rather than one per hashtag, with the posts arm's pair beside them. So a sink that stopped reporting provenance, or a window that
+drifted back to user keys in its attribution, fails there rather than only in a repository test.
 `EmptyDatabaseReadTest` boots a second context over a database file that
 nothing has written to yet and expects both `GET`s to answer `[]`, plus `404` for
 `GET /runs/{runId}/graph` of an id that never ran, which is the only test that can see

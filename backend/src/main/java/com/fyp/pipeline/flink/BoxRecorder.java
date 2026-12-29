@@ -20,7 +20,7 @@ import com.fyp.model.State;
  * <p>This is the measurement the graph was missing: until now every interaction was inferred from what the
  * window happened to hold, so a tweet that named no hashtag reached no downstream operator at all and
  * appeared nowhere. Counting on the stream that feeds the operator measures the traffic instead of the
- * residue -- here the tweets {@code K1} read, which is also the {@code K1 -> M1} quantity.
+ * residue -- here the tweets {@code K1} read, which is also the {@code K1 -> S1} quantity.
  *
  * <p>A state row is the box, so it is <b>cumulative</b> and lives in global state, while the interaction
  * row is the delta of the same interval. Keeping both in one operator is what makes them agree: two
@@ -30,9 +30,12 @@ import com.fyp.model.State;
  * interval with no elements, so that rule costs no code here -- and it is why an idle minute over a
  * day-long dataset writes nothing instead of a row per vertex per second.
  *
- * <p>The box is deliberately tag-blind and its attribution is empty: {@code K1} counts rows and {@code M1}
- * counts events, neither holds a per-user tally, so a user map on their row would be data the pipeline
- * never had. See {@code docs/TIN.md}, "keys follow the box".
+ * <p>The box is deliberately tag-blind: the feed and source boxes count rows and the map boxes count
+ * events. Its state attribution names the vertex that supplied it -- {@code S1} holds {@code {"K1": n}},
+ * {@code S2} holds {@code {"K2": n}}, {@code M1} holds {@code {"S1": n}}, {@code M2} holds
+ * {@code {"S2": n}} -- and is empty only for a feed, which nothing upstream feeds. The value is the
+ * box's own quantity; for a map it differs from the source -> map interaction because one row becomes
+ * several events at the extractor.
  */
 public final class BoxRecorder<T> extends ProcessWindowFunction<T, ProvenanceRecord, String, TimeWindow> {
 
@@ -44,12 +47,17 @@ public final class BoxRecorder<T> extends ProcessWindowFunction<T, ProvenanceRec
     private final RunVertices chain;
     private final String vertexId;
 
+    /** The operator that feeds this box, or null when nothing does -- the feed itself. */
+    private final String upstreamVertexId;
+
     /** The operator this box feeds, or null when the interaction out of it is written elsewhere. */
     private final String downstreamVertexId;
 
-    public BoxRecorder(RunVertices chain, String vertexId, String downstreamVertexId) {
+    public BoxRecorder(RunVertices chain, String vertexId, String upstreamVertexId,
+            String downstreamVertexId) {
         this.chain = chain;
         this.vertexId = vertexId;
+        this.upstreamVertexId = upstreamVertexId;
         this.downstreamVertexId = downstreamVertexId;
     }
 
@@ -65,8 +73,11 @@ public final class BoxRecorder<T> extends ProcessWindowFunction<T, ProvenanceRec
         long soFar = passed + valueOrZero(contents.value());
         contents.update(soFar);
 
+        Attribution attribution = upstreamVertexId == null
+                ? Attribution.empty()
+                : new Attribution(Map.of(upstreamVertexId, soFar));
         out.collect(ProvenanceRecord.ofState(new State(chain.runId(), vertexId, null, intervalStart,
-                intervalEnd, soFar, Attribution.empty(), intervalEnd)));
+                intervalEnd, soFar, attribution, intervalEnd)));
         if (downstreamVertexId != null) {
             out.collect(ProvenanceRecord.ofInteraction(new Interaction(chain.runId(), vertexId,
                     downstreamVertexId, null, intervalEnd, passed,

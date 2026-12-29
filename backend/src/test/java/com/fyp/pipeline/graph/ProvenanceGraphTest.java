@@ -13,24 +13,39 @@ class ProvenanceGraphTest {
     @Test
     void mintsOneIdPerOperatorInMintOrder() {
         ProvenanceGraph graph = new ProvenanceGraph("run-1");
-        graph.mint(ProvenanceGraph.OperatorKind.SOURCE, "csv dataset ds-1 (4 rows)");
+        graph.mint(ProvenanceGraph.OperatorKind.FEED, "csv dataset ds-1 (4 rows)");
+        graph.mint(ProvenanceGraph.OperatorKind.SOURCE, "ingest and unify, one record per row");
         graph.mint(ProvenanceGraph.OperatorKind.MAP, "hashtag extractor");
         graph.mint(ProvenanceGraph.OperatorKind.WINDOW, "60s tumbling count, keyed by category");
         graph.mint(ProvenanceGraph.OperatorKind.SINK, "duckdb sink");
 
         assertThat(graph.vertices()).containsExactly(
-                new Vertex("K1", "run-1", "source", "csv dataset ds-1 (4 rows)"),
+                new Vertex("K1", "run-1", "feed", "csv dataset ds-1 (4 rows)"),
+                new Vertex("S1", "run-1", "source", "ingest and unify, one record per row"),
                 new Vertex("M1", "run-1", "map", "hashtag extractor"),
                 new Vertex("W1", "run-1", "window", "60s tumbling count, keyed by category"),
-                new Vertex("S1", "run-1", "sink", "duckdb sink"));
+                new Vertex("Sink1", "run-1", "sink", "duckdb sink"));
+    }
+
+    /** Feeds and source operators are counted apart, so K1 and S1 never collide. */
+    @Test
+    void countsFeedsAndSourceOperatorsSeparately() {
+        ProvenanceGraph graph = new ProvenanceGraph("run-1");
+        graph.mint(ProvenanceGraph.OperatorKind.FEED, "tweets");
+        graph.mint(ProvenanceGraph.OperatorKind.SOURCE, "ingest and unify");
+        graph.mint(ProvenanceGraph.OperatorKind.FEED, "comments");
+        graph.mint(ProvenanceGraph.OperatorKind.SOURCE, "ingest and unify");
+
+        assertThat(graph.vertices()).extracting(Vertex::vertexId)
+                .containsExactly("K1", "S1", "K2", "S2");
     }
 
     @Test
     void countsEachOperatorKindSeparately() {
         ProvenanceGraph graph = new ProvenanceGraph("run-1");
-        graph.mint(ProvenanceGraph.OperatorKind.SOURCE, "tweets");
+        graph.mint(ProvenanceGraph.OperatorKind.FEED, "tweets");
         graph.mint(ProvenanceGraph.OperatorKind.MAP, "hashtags");
-        graph.mint(ProvenanceGraph.OperatorKind.SOURCE, "comments");
+        graph.mint(ProvenanceGraph.OperatorKind.FEED, "comments");
         graph.mint(ProvenanceGraph.OperatorKind.MAP, "topics");
 
         assertThat(graph.vertices()).extracting(Vertex::vertexId)
@@ -40,9 +55,9 @@ class ProvenanceGraphTest {
     @Test
     void connectsOperatorsIntoEdgesThatCarryTheRunThatBuiltThem() {
         ProvenanceGraph graph = new ProvenanceGraph("run-7");
-        Vertex source = graph.mint(ProvenanceGraph.OperatorKind.SOURCE, "csv");
+        Vertex feed = graph.mint(ProvenanceGraph.OperatorKind.FEED, "csv");
         Vertex window = graph.mint(ProvenanceGraph.OperatorKind.WINDOW, "count");
-        graph.connect(source, window);
+        graph.connect(feed, window);
 
         assertThat(graph.edges()).containsExactly(new Edge("run-7", "K1", "W1"));
     }

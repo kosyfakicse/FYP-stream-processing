@@ -28,9 +28,9 @@ class StorageRoundTripTest {
 
     private static final Instant STARTED = Instant.parse("2026-11-14T10:20:30Z");
     private static final WindowOutput PYTHON = new WindowOutput(1_000L, 2_000L, "PYTHON", 3L,
-            new Attribution(Map.of("user_1", 1L, "user_2", 2L)));
+            new Attribution(Map.of("M1", 3L)));
     private static final WindowOutput JAVA = new WindowOutput(1_000L, 2_000L, "JAVA", 1L,
-            new Attribution(Map.of("user_3", 1L)));
+            new Attribution(Map.of("M1", 1L)));
 
     @TempDir
     Path tempDir;
@@ -44,11 +44,11 @@ class StorageRoundTripTest {
             RunRepository runs = new RunRepository(executor);
             WindowOutputRepository outputs = new WindowOutputRepository(executor);
 
-            runs.recordStart(new RunContext("run-a", STARTED, "demo_tweet", "{\"a\":1}"));
+            runs.recordStart(new RunContext("run-a", STARTED, "demo", "{\"a\":1}"));
             int written = outputs.insertAll("run-a", "W1", List.of(PYTHON, JAVA));
             runs.recordFinish("run-a", STARTED.plusSeconds(20));
 
-            runs.recordStart(new RunContext("run-b", STARTED.plusSeconds(60), "demo_tweet", "{\"b\":2}"));
+            runs.recordStart(new RunContext("run-b", STARTED.plusSeconds(60), "demo", "{\"b\":2}"));
             outputs.insertAll("run-b", "W1", List.of(PYTHON));
 
             assertThat(written).isEqualTo(2);

@@ -39,12 +39,10 @@ class AttributionWindowJobTest {
         assertThat(pythonFirst.outputCount()).isEqualTo(3);
         assertThat(pythonFirst.windowEnd()).isEqualTo(2_000L);
         assertThat(pythonFirst.attribution().total()).isEqualTo(3);
-        assertThat(pythonFirst.attribution().quantityOf("user_1")).isEqualTo(1L);
-        assertThat(pythonFirst.attribution().quantityOf("user_2")).isEqualTo(1L);
-        assertThat(pythonFirst.attribution().quantityOf("user_4")).isEqualTo(1L);
+        assertThat(pythonFirst.attribution().quantityOf("M1")).isEqualTo(3L);
 
-        assertThat(only(outputs, "JAVA", 1_000L).attribution().quantityOf("user_3")).isEqualTo(1L);
-        assertThat(only(outputs, "STREAMING", 1_000L).attribution().quantityOf("user_4")).isEqualTo(1L);
+        assertThat(only(outputs, "JAVA", 1_000L).attribution().quantityOf("M1")).isEqualTo(1L);
+        assertThat(only(outputs, "STREAMING", 1_000L).attribution().quantityOf("M1")).isEqualTo(1L);
     }
 
     @Test
@@ -57,14 +55,14 @@ class AttributionWindowJobTest {
                 .toList();
 
         assertThat(pythonWindows).containsExactlyInAnyOrder(1_000L, 3_000L);
-        assertThat(only(outputs, "PYTHON", 3_000L).attribution().quantityOf("user_5")).isEqualTo(1L);
+        assertThat(only(outputs, "PYTHON", 3_000L).attribution().quantityOf("M1")).isEqualTo(1L);
     }
 
     /**
      * Two tweets naming a tag three times fire one window whose count is 3, and nothing inside the window
      * can say how many tweets that was. The firing no longer tries: the tweet total is measured upstream by
-     * {@code BoxRecorder}, on the stream that still carries whole tweets, which is why {@code K1 -> M1} and
-     * {@code M1 -> W1} are allowed to disagree -- see {@code AttributionPipelineEndToEndTest}.
+     * {@code BoxRecorder}, on the stream that still carries whole tweets, which is why {@code K1 -> S1} and
+     * {@code S1 -> M1} may disagree with {@code M1 -> W1} -- see {@code AttributionPipelineEndToEndTest}.
      */
     @Test
     void countsThreeEventsForTwoTweetsWithoutKnowingTheyWereTwo() throws Exception {
@@ -93,7 +91,7 @@ class AttributionWindowJobTest {
                 .assignTimestampsAndWatermarks(WatermarkStrategy
                         .<Tweet>forBoundedOutOfOrderness(Duration.ZERO)
                         .withTimestampAssigner(new TweetTimestampAssigner()))
-                .flatMap(new HashtagExtractor())
+                .flatMap(new HashtagExtractor("M1"))
                 .keyBy((KeySelector<UnifiedEvent, String>) UnifiedEvent::category)
                 .window(TumblingEventTimeWindows.of(Duration.ofSeconds(windowSizeSeconds)))
                 .process(new CategoryAttributionFunction());

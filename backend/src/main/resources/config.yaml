@@ -10,16 +10,23 @@
 # both read it.
 
 datasets:
-  target_dataset: "demo_tweet"
+  target_dataset: "demo"
 
   # One entry per supported dataset: what it is, its file, and optionally the width of one window
   # when this data's timeline needs its own. `file: null` means the file has not landed yet, so a run
   # against that entry stops at "Dataset file path not set". `window_size_seconds: null` or absent
   # means use the pipeline fallback below.
-  demo_tweet:
+  demo:
     description: "Simpified tweets dataset for demo"
-    file: "../data/raw/demo_tweet.csv"
+    file: "../data/raw/demo.csv"
     window_size_seconds: 60
+
+  # The second feed pipeline kind 1 reads (K2 in the demo topology, K1's meta-mimic sibling). It is a
+  # companion file, never a target: `run.bat job demo_post` finds no entry, and the run window still
+  # comes from the target entry above.
+  demo_post:
+    description: "Simplified posts dataset for demo (kind 1 second feed)"
+    file: "../data/raw/demo_post.csv"
 
   twitter_x:
     description: "Twitter/X dump, luminati-io sample, 1000 posts"
@@ -37,7 +44,7 @@ datasets:
 
 pipeline:
   # Which shape a run builds -- which operators it instantiates and which vertices it mints:
-  #   1 / demo_tweet     csv -> hashtag extractor -> tumbling count -> duckdb
+  #   1 / demo           tweets + posts csv -> two hashtag extractors -> tumbling count -> duckdb
   #   2 / twitter_x      X dump csv -> hashtags column -> tumbling count -> duckdb
   #   3 / nexmark        declared; its pipeline is written when the queries are settled
   # A digit or the name is accepted. One choice for the whole run: the shape follows the columns,

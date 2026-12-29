@@ -2,8 +2,9 @@
 --
 -- All four tin_* tables are written by a run: the job records the operators it built, what each vertex's
 -- box held per interval, and how much each edge carried per interval. A row is per interval rather than per
--- element, so one row summarizes a whole tick: K1 -> M1 counts tweets, M1 -> W1 counts hashtag events and
--- W1 -> S1 counts the results the window handed the sink.
+-- element, so one row summarizes a whole tick: K1 -> S1 counts tweets, S1 -> M1 the same rows, M1 -> W1
+-- counts hashtag events and W1 -> Sink1 counts the results the window handed the sink. Kind 1 adds a
+-- second feed chain (K2 -> S2 -> M2 from demo_post) that repeats the same three edges into the one W1.
 --
 -- Deliberate deviations from the reference document, each one a place the document predates this job:
 --   1. Every surrogate id draws from a sequence. The document declares plain INTEGER PRIMARY KEY,
@@ -18,9 +19,10 @@
 --      the second run fail to insert it.
 --   4. Natural unique keys on the tables a run writes. The JDBC sink is at-least-once, so a retry must
 --      collide with something rather than land as an extra row.
---   5. tin_states.category and tin_interactions.category are nullable, because a K1 or M1 row is about
---      tweets rather than one hashtag and no hashtag is the truth there. (window_outputs keeps its
---      NOT NULL: every row of that table is one hashtag's result.) MEASURED COST, accepted knowingly:
+--   5. tin_states.category and tin_interactions.category are nullable, because a K1/S1/M1 row (and
+--      K2/S2/M2 in kind 1) is about rows and events rather than one hashtag and no hashtag is the truth
+--      there. (window_outputs keeps its NOT NULL: every row of that table is one hashtag's result.)
+--      MEASURED COST, accepted knowingly:
 --      DuckDB treats two NULL categories as distinct, so the unique key above does NOT reject a retried
 --      tag-blind row -- ProvenanceRepositoryTest names this in code. UNIQUE NULLS NOT DISTINCT is the
 --      fix and duckdb_jdbc 2.0.0.1 rejects that syntax at parse time, so the guard covers the

@@ -27,13 +27,13 @@ import com.fyp.model.UnifiedEvent;
  */
 class InteractionRecorderTest {
 
-    private static final RunVertices CHAIN = new RunVertices("run-1", "K1", "M1", "W1", "S1");
+    private static final RunVertices CHAIN = new RunVertices("run-1", "W1", "Sink1");
 
     private static final List<UnifiedEvent> EVENTS = List.of(
-            UnifiedEvent.of("user_1", "PYTHON", 1_000L),
-            UnifiedEvent.of("user_2", "PYTHON", 1_500L),
-            UnifiedEvent.of("user_3", "JAVA", 1_800L),
-            UnifiedEvent.of("user_4", "PYTHON", 2_500L));
+            UnifiedEvent.of("M1", "user_1", "PYTHON", 1_000L),
+            UnifiedEvent.of("M1", "user_2", "PYTHON", 1_500L),
+            UnifiedEvent.of("M1", "user_3", "JAVA", 1_800L),
+            UnifiedEvent.of("M1", "user_4", "PYTHON", 2_500L));
 
     @Test
     void writesOneRowPerCategoryPerIntervalAndNothingForAHashtagThatWasSilent() throws Exception {

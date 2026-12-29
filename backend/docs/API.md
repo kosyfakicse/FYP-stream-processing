@@ -67,7 +67,7 @@ Runs the whole pipeline over an upload that is already on disk, and waits for it
 | `Content-Type` | `application/json`. |
 | Query params | None. |
 | Returns | `{"runId": "run-20261116-0646-236e"}` |
-| Side effects | One `runs` row (`started_at`, `finished_at`, `dataset`, `config_json`, `provenance_enabled`) whose `dataset` column is the id you sent, one `window_outputs` row per firing window, and the same rows' provenance: four `tin_vertices` (`K1`, `M1`, `W1`, `S1`), three `tin_edges` (`K1->M1`, `M1->W1`, `W1->S1`), plus rows the job measures per interval -- `tin_states` holds the running box of `K1` and of `M1` once per `state_tick_seconds` and one `W1` row per fired (window, category), and `tin_interactions` holds `K1->M1` and `M1->W1` once per `interaction_tick_seconds` and one `W1->S1` row per firing. The three intervals come from `config.yaml`, where the two ticks must divide the window (shipped: a 60s window for demo_tweet -- the target an upload runs under -- an 86400s one for twitter_x, and 60s ticks); only intervals that saw data write rows, so a quiet stretch writes nothing. See `docs/TIN.md` for what a finer tick changes. All of it stamped with the new run id, so a second run of the same dataset repeats the ids rather than colliding. The csv is only read, so the same dataset can be run again and again. |
+| Side effects | One `runs` row (`started_at`, `finished_at`, `dataset`, `config_json`, `provenance_enabled`) whose `dataset` column is the id you sent, one `window_outputs` row per firing window, and the same rows' provenance. An upload runs kind 1, so it builds two feed chains: eight `tin_vertices` (`K1`, `S1`, `M1` for the uploaded tweets; `K2`, `S2`, `M2` for the configured `demo_post` companion; one `W1`, one `Sink1`) and seven `tin_edges` (`K1->S1`, `S1->M1`, `K2->S2`, `S2->M2`, `M1->W1`, `M2->W1`, `W1->Sink1`), plus rows the job measures per interval -- `tin_states` holds the running box of each feed, source and map (`K1`, `S1`, `M1`, `K2`, `S2`, `M2`) once per `state_tick_seconds` and one `W1` row per fired (window, category), and `tin_interactions` holds the four row edges (`K1->S1`, `S1->M1`, `K2->S2`, `S2->M2`) once per `interaction_tick_seconds`, `M1->W1` and `M2->W1` once per `interaction_tick_seconds` per category, and one `W1->Sink1` row per firing. A window row's `attribution` names each map that fired in it: `{"M1": a, "M2": b}`, or `{"M1": a}` when only the tweets feed named that tag. The three intervals come from `config.yaml`, where the two ticks must divide the window (shipped: a 60s window for demo -- the target an upload runs under -- a 604800s one for twitter_x, and 60s ticks); only intervals that saw data write rows, so a quiet stretch writes nothing. See `docs/TIN.md` for what a finer tick changes. All of it stamped with the new run id, so a second run of the same dataset repeats the ids rather than colliding. The csv is only read, so the same dataset can be run again and again. |
 | Duration | Synchronous. 50 rows is about 2 s, dominated by Flink MiniCluster startup, not by your data. |
 
 ```cmd
@@ -77,7 +77,7 @@ curl -X POST -H "Content-Type: application/json" -d "{\"datasetId\":\"ds-2026111
 ```python
 import requests
 # open() paths below are relative to backend/
-csv = open("../data/raw/demo_tweet.csv", "rb").read()
+csv = open("../data/raw/demo.csv", "rb").read()
 dataset_id = requests.post("http://localhost:8000/datasets", params={"name": "october.csv"},
                            data=csv, headers={"Content-Type": "text/csv"}).json()["datasetId"]
 run_id = requests.post("http://localhost:8000/runs", json={"datasetId": dataset_id}).json()["runId"]
@@ -100,7 +100,7 @@ Expected user_id,text,timestamp at line <n> but got: <the line>
 Timestamp is not a long at line <n>: <the line>
 ```
 
-Three things that are easy to get wrong:
+Four things that are easy to get wrong:
 
 - **The csv is not posted here, and that is the point.** `POST /datasets` runs `DatasetScan`, which is
   the check that the file is sorted by timestamp and has at least one row. The pipeline reads event
@@ -108,6 +108,9 @@ Three things that are easy to get wrong:
   looks late -- which a run can no longer be given, because it only accepts an id that passed. The
   command line job (`run.bat job`) still reads a configured file straight off disk with no scan, unless
   its first word names another `datasets` entry.
+- **An upload is only the tweets feed.** Kind 1 reads the configured `datasets.demo_post` companion
+  beside the uploaded file, so a run over an upload has both chains (`K1`..`M1` from the upload,
+  `K2`..`M2` from `demo_post`). The companion is not uploaded and not replaced per run.
 - **A failed run still leaves a `runs` row.** The row is inserted before the csv is read, so a 400 or
   500 leaves one row with `finished_at` NULL and no `window_outputs` behind it. `ApiRoundTripTest`
   asserts exactly that, so it is the documented behaviour, not a leak to work around -- but a client
@@ -159,10 +162,11 @@ curl http://localhost:8000/runs/run-20261116-0646-236e
   "runId": "run-20261116-0646-236e",
   "startedAt": "2026-11-16T06:46:00Z",
   "finishedAt": "2026-11-16T06:46:02Z",
-  "dataset": "ds-20261116-0646-236e",
+  "dataset": "demo",
   "windows": [
-    {"windowStart": 1793844000000, "windowEnd": 1793844060000, "category": "JAVA", "outputCount": 1, "attribution": {"user_3": 1}},
-    {"windowStart": 1793844000000, "windowEnd": 1793844060000, "category": "PYTHON", "outputCount": 2, "attribution": {"user_1": 1, "user_2": 1}}
+    {"windowStart": 1793844000000, "windowEnd": 1793844060000, "category": "AI", "outputCount": 39, "attribution": {"M1": 21, "M2": 18}},
+    {"windowStart": 1793844000000, "windowEnd": 1793844060000, "category": "DATA", "outputCount": 48, "attribution": {"M1": 29, "M2": 19}},
+    {"windowStart": 1793844000000, "windowEnd": 1793844060000, "category": "UST", "outputCount": 14, "attribution": {"M1": 7, "M2": 7}}
   ]
 }
 ```
@@ -180,7 +184,7 @@ curl http://localhost:8000/runs/run-20261116-0646-236e
 | `windowStart` `windowEnd` | epoch **milliseconds**, the same unit the csv timestamps are in. The window is `[start, end)`. |
 | `category` | the hashtag this window was keyed by, uppercased and without the `#`: `PYTHON`. Two hashtags in one window are two entries. |
 | `outputCount` | events counted in this window for this hashtag. It is the sum of `attribution`. |
-| `attribution` | `attribution_json` parsed into an object: source user id to how many of those events came from them. Never `null`; `{}` cannot happen, because a window with no events does not fire. |
+| `attribution` | `attribution_json` parsed into an object: source vertex id to how many of those events the vertex handed over -- `{"M1": 2}` for kind 2, `{"M1": 21, "M2": 18}` when both kind-1 feeds fired, `{"M1": 7}` when only the tweets feed named the tag. Never `null`; `{}` cannot happen, because a window with no events does not fire. A run stored before 2026-12-28 keeps its older user-keyed map. |
 
 Two behaviours that are easy to misread:
 
@@ -210,28 +214,49 @@ edges_from = {(e["sourceVertex"], e["targetVertex"]) for e in graph["edges"]}
 ```json
 {
   "vertices": [
-    {"vertexId": "K1", "vertexType": "source", "description": "csv dataset ds-20261116-0646-236e (3 rows)"},
-    {"vertexId": "M1", "vertexType": "map", "description": "hashtag extractor, one event per hashtag"},
-    {"vertexId": "S1", "vertexType": "sink", "description": "duckdb sink, window_outputs, tin_interactions and tin_states"},
+    {"vertexId": "K1", "vertexType": "feed", "description": "twitter-mimic tweets, csv dataset demo (50 rows)"},
+    {"vertexId": "K2", "vertexType": "feed", "description": "meta-mimic posts, csv dataset demo_post (40 rows)"},
+    {"vertexId": "M1", "vertexType": "map", "description": "tweet hashtag extractor, one event per hashtag"},
+    {"vertexId": "M2", "vertexType": "map", "description": "post hashtag extractor, one event per hashtag"},
+    {"vertexId": "S1", "vertexType": "source", "description": "ingest and unify, one record per row"},
+    {"vertexId": "S2", "vertexType": "source", "description": "ingest and unify, one record per row"},
+    {"vertexId": "Sink1", "vertexType": "sink", "description": "duckdb sink, window_outputs, tin_interactions and tin_states"},
     {"vertexId": "W1", "vertexType": "window", "description": "60s tumbling count, keyed by category"}
   ],
   "edges": [
-    {"sourceVertex": "K1", "targetVertex": "M1"},
+    {"sourceVertex": "K1", "targetVertex": "S1"},
+    {"sourceVertex": "K2", "targetVertex": "S2"},
     {"sourceVertex": "M1", "targetVertex": "W1"},
-    {"sourceVertex": "W1", "targetVertex": "S1"}
+    {"sourceVertex": "M2", "targetVertex": "W1"},
+    {"sourceVertex": "S1", "targetVertex": "M1"},
+    {"sourceVertex": "S2", "targetVertex": "M2"},
+    {"sourceVertex": "W1", "targetVertex": "Sink1"}
   ],
   "states": [
-    {"vertexId": "K1", "category": null, "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 3, "attribution": {}, "firedAt": 1793844060000},
-    {"vertexId": "M1", "category": null, "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 3, "attribution": {}, "firedAt": 1793844060000},
-    {"vertexId": "W1", "category": "JAVA", "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 1, "attribution": {"user_3": 1}, "firedAt": 1793844060000},
-    {"vertexId": "W1", "category": "PYTHON", "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 2, "attribution": {"user_1": 1, "user_2": 1}, "firedAt": 1793844060000}
+    {"vertexId": "K1", "category": null, "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 50, "attribution": {}, "firedAt": 1793844060000},
+    {"vertexId": "K2", "category": null, "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 40, "attribution": {}, "firedAt": 1793844060000},
+    {"vertexId": "M1", "category": null, "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 57, "attribution": {"S1": 57}, "firedAt": 1793844060000},
+    {"vertexId": "M2", "category": null, "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 44, "attribution": {"S2": 44}, "firedAt": 1793844060000},
+    {"vertexId": "S1", "category": null, "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 50, "attribution": {"K1": 50}, "firedAt": 1793844060000},
+    {"vertexId": "S2", "category": null, "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 40, "attribution": {"K2": 40}, "firedAt": 1793844060000},
+    {"vertexId": "W1", "category": "AI", "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 39, "attribution": {"M1": 21, "M2": 18}, "firedAt": 1793844060000},
+    {"vertexId": "W1", "category": "DATA", "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 48, "attribution": {"M1": 29, "M2": 19}, "firedAt": 1793844060000},
+    {"vertexId": "W1", "category": "UST", "timeStart": 1793844000000, "timeEnd": 1793844060000, "quantity": 14, "attribution": {"M1": 7, "M2": 7}, "firedAt": 1793844060000}
   ],
   "interactions": [
-    {"sourceVertex": "K1", "targetVertex": "M1", "category": null, "timestamp": 1793844060000, "quantity": 3, "attribution": {"K1": 3}},
-    {"sourceVertex": "M1", "targetVertex": "W1", "category": "JAVA", "timestamp": 1793844060000, "quantity": 1, "attribution": {"M1": 1}},
-    {"sourceVertex": "M1", "targetVertex": "W1", "category": "PYTHON", "timestamp": 1793844060000, "quantity": 2, "attribution": {"M1": 2}},
-    {"sourceVertex": "W1", "targetVertex": "S1", "category": "JAVA", "timestamp": 1793844060000, "quantity": 1, "attribution": {"W1": 1}},
-    {"sourceVertex": "W1", "targetVertex": "S1", "category": "PYTHON", "timestamp": 1793844060000, "quantity": 2, "attribution": {"W1": 2}}
+    {"sourceVertex": "K1", "targetVertex": "S1", "category": null, "timestamp": 1793844060000, "quantity": 50, "attribution": {"K1": 50}},
+    {"sourceVertex": "K2", "targetVertex": "S2", "category": null, "timestamp": 1793844060000, "quantity": 40, "attribution": {"K2": 40}},
+    {"sourceVertex": "M1", "targetVertex": "W1", "category": "AI", "timestamp": 1793844060000, "quantity": 21, "attribution": {"M1": 21}},
+    {"sourceVertex": "M1", "targetVertex": "W1", "category": "DATA", "timestamp": 1793844060000, "quantity": 29, "attribution": {"M1": 29}},
+    {"sourceVertex": "M1", "targetVertex": "W1", "category": "UST", "timestamp": 1793844060000, "quantity": 7, "attribution": {"M1": 7}},
+    {"sourceVertex": "M2", "targetVertex": "W1", "category": "AI", "timestamp": 1793844060000, "quantity": 18, "attribution": {"M2": 18}},
+    {"sourceVertex": "M2", "targetVertex": "W1", "category": "DATA", "timestamp": 1793844060000, "quantity": 19, "attribution": {"M2": 19}},
+    {"sourceVertex": "M2", "targetVertex": "W1", "category": "UST", "timestamp": 1793844060000, "quantity": 7, "attribution": {"M2": 7}},
+    {"sourceVertex": "S1", "targetVertex": "M1", "category": null, "timestamp": 1793844060000, "quantity": 50, "attribution": {"S1": 50}},
+    {"sourceVertex": "S2", "targetVertex": "M2", "category": null, "timestamp": 1793844060000, "quantity": 40, "attribution": {"S2": 40}},
+    {"sourceVertex": "W1", "targetVertex": "Sink1", "category": "AI", "timestamp": 1793844060000, "quantity": 39, "attribution": {"W1": 39}},
+    {"sourceVertex": "W1", "targetVertex": "Sink1", "category": "DATA", "timestamp": 1793844060000, "quantity": 48, "attribution": {"W1": 48}},
+    {"sourceVertex": "W1", "targetVertex": "Sink1", "category": "UST", "timestamp": 1793844060000, "quantity": 14, "attribution": {"W1": 14}}
   ]
 }
 ```
@@ -244,35 +269,40 @@ edges_from = {(e["sourceVertex"], e["targetVertex"]) for e in graph["edges"]}
 
 | Field | Notes |
 |-------|-------|
-| `vertices` | the operators the run built, one row per `tin_vertices` row, `ORDER BY vertex_id`. `vertexType` is one of `source`, `map`, `filter`, `window`, `sink`; `description` is prose written by the job that assembles the topology, so its wording is not a contract -- key on `vertexId`. |
+| `vertices` | the operators the run built, one row per `tin_vertices` row, `ORDER BY vertex_id`. `vertexType` is one of `feed`, `source`, `map`, `filter`, `window`, `sink`; `description` is prose written by the job that assembles the topology, so its wording is not a contract -- key on `vertexId`. |
 | `edges` | `tin_edges` for the run, `ORDER BY source_vertex, target_vertex`. Ids only -- a flow carries no count, the counts live in `interactions`. |
-| `states` | `tin_states`, `ORDER BY time_start, vertex_id, category`. One state is what one vertex held over `[timeStart, timeEnd)`. Read it per vertex: a `W1` row is that window's answer, while a `K1` or `M1` row is **cumulative** -- what the box has held since the run started, not what arrived in that interval. |
-| `interactions` | `tin_interactions`, `ORDER BY timestamp, source_vertex, target_vertex, category`. One row is what one edge carried during one interval, so `timestamp` is that interval's end -- an event-time reading, never a wall clock. The unit changes with the edge: tweets over `K1->M1`, hashtag events over `M1->W1`, results over `W1->S1`, which is exactly why neighbouring rows can disagree. |
+| `states` | `tin_states`, `ORDER BY time_start, vertex_id, category`. One state is what one vertex held over `[timeStart, timeEnd)`. Read it per vertex: a `W1` row is that window's answer, while a `K1`, `S1`, `M1`, `K2`, `S2` or `M2` row is **cumulative** -- what the box has held since the run started, not what arrived in that interval. |
+| `interactions` | `tin_interactions`, `ORDER BY timestamp, source_vertex, target_vertex, category`. One row is what one edge carried during one interval, so `timestamp` is that interval's end -- an event-time reading, never a wall clock. The unit changes with the edge: rows over `K1->S1`, `S1->M1`, `K2->S2` and `S2->M2` (tweets on the first arm, posts on the second), hashtag events over `M1->W1` and `M2->W1`, results over `W1->Sink1`, which is exactly why neighbouring rows can disagree. |
 | `runId` | nowhere. It is the path variable you sent, so no row repeats it. |
-| `category` | `null` is a legal value and means "this row is not keyed by hashtag" -- a whole-vertex count. Three row kinds always answer `null`: `K1`'s box, `M1`'s box and the `K1->M1` interaction, because a tweet is not a tag. Expect it; do not treat it as missing data. |
+| `category` | `null` is a legal value and means "this row is not keyed by hashtag" -- a whole-vertex count. Ten row kinds always answer `null`: the `K1`, `S1`, `M1`, `K2`, `S2` and `M2` boxes and the `K1->S1`, `S1->M1`, `K2->S2` and `S2->M2` interactions, because a tweet or a post is not a tag. Expect it; do not treat it as missing data. |
 | `timeStart` `timeEnd` `timestamp` `firedAt` | epoch **milliseconds**, as numbers, exactly like `windowStart` above. `firedAt` is the window's own close in event time, not the moment the job ran. |
-| `attribution` | **two key domains, and an empty object.** On a `W1` state row it is contributor user id to how much of `quantity` they account for, exactly like `windows[].attribution` in `GET /runs/{runId}`. On an interaction it is one key, the `vertexId` that handed the data over, because that is the only origin the edge can claim. A `K1` or `M1` state row is `{}` -- `{}`, not `null`: the operator held a count and never a tally. In every case `quantity` equals the map's sum, which is the invariant a checker should assert rather than trust. |
+| `attribution` | **source vertex to quantity, or an empty object.** On a `W1` state row it is the same map as `windows[].attribution` in `GET /runs/{runId}` -- one key per map that fired in that window, `{"M1": a, "M2": b}` in kind 1 or `{"M1": a}` when only one map supplied it. A box state row names the vertex feeding it: `S1`'s box is `{"K1": n}`, `M1`'s is `{"S1": n}`, and `K2`/`S2`/`M2` follow in the same order; only `K1`'s and `K2`'s boxes are `{}` (nothing feeds a feed) -- `{}`, not `null`. An interaction row carries one key, the `vertexId` that handed the data over. The map's value is the row's own `quantity` -- for `M1` that is events emitted, so it outruns the `S1->M1` interaction, which counts records. In every case `quantity` equals the map's sum, which is the invariant a checker should assert rather than trust. A run stored before 2026-12-28 still shows its older user-keyed `W1` maps and empty box maps. |
 
 Four things a client will hit:
 
-- **`vertices` is sorted by id, not by dataflow.** Lexicographically that puts `S1` before `W1`, so
-  drawing the chain in pipeline order means ordering by `vertexType` or walking `edges` from the
-  `source` vertex -- do not assume the array is already topological.
+- **`vertices` is sorted by id, not by dataflow.** Lexicographically that puts `K1`, `K2`, `M1`, `M2`, `S1`,
+  `S2`, `Sink1`, `W1` in that order -- both maps before both sources, and `S2` before `Sink1` before `W1` --
+  so drawing the chains in pipeline order means ordering by `vertexType` or walking `edges` from the
+  `feed` vertices (`K1`, `K2`) -- do not assume the array is already topological.
 - **Empty arrays are normal, and which ones are empty tells you how far the run got.** Both callers --
   `POST /runs` and the command line job -- go through the same service, so `vertices` and `edges` are
-  written before the job executes. If `states` holds just the `K1` and `M1` boxes and `interactions` just
-  the `K1->M1` interaction, the csv was read but no hashtag event ever closed a window -- a file with no
-  hashtags in it, or timestamps that never pass a window end. If all four are empty, the run died while
-  reading the csv, or it predates the provenance capture -- every `run-20261116-*` row answers this way.
-- **`states` holds the source and map boxes as well as the windows.** `K1`'s and `M1`'s rows are what make
-  the graph worth drawing: their quantities are rows read and events emitted, counted on the streams that
-  carry them, so a file whose four tweets make five events shows that gap instead of hiding it. `W1`'s
-  rows are still one per fired (window, category), so `states` filtered to `vertexId == "W1"` and the
-  `windows` array of `GET /runs/{runId}` remain the same numbers in a different shape. Snapshotting `W1`
-  mid-window needs a different operator and is not built; `docs/TIN.md` says what it would take.
-- **One `K1->M1` row per interval, and its `category` is `null`.** It counts *tweets*, so a tweet tagged
-  `#AI #DATA` counts once here and twice over `M1->W1`, where the stream is keyed by hashtag and each tag
-  gets its own row. The pair is the difference between what was read and what was emitted, which is the
+  written before the job executes. If `states` holds just the six boxes and `interactions` just the
+  four row edges (`K1->S1`, `S1->M1`, `K2->S2`, `S2->M2`), the csvs were read but no hashtag event ever
+  closed a window -- a file with no hashtags in it, or timestamps that never pass a window end. If all
+  four are empty, the run died while reading the csv, or it predates the provenance capture -- every
+  `run-20261116-*` row answers this way.
+- **`states` holds the feed, source and map boxes as well as the windows.** The six box rows (`K1`,
+  `S1`, `M1` for the tweets arm; `K2`, `S2`, `M2` for the posts arm) are what make the graph worth
+  drawing: their quantities are rows read, rows handed on and events emitted, counted on the streams
+  that carry them, so a fixture whose four tweets and two posts make eight events shows 4 and 2
+  against 5 and 3 instead of hiding it. `W1`'s rows are still one per fired (window, category), so
+  `states` filtered to `vertexId == "W1"` and the `windows` array of `GET /runs/{runId}` remain the
+  same numbers in a different shape. Snapshotting `W1` mid-window needs a different operator and is
+  not built; `docs/TIN.md` says what it would take.
+- **One `K1->S1` row per interval (and one `S1->M1`), and its `category` is `null`.** It counts *tweets*,
+  so a tweet tagged `#AI #DATA` counts once here and twice over `M1->W1`, where the stream is keyed by
+  hashtag and each tag gets its own row; the posts arm repeats the pair in posts (`K2->S2`, `S2->M2`,
+  into `M2->W1`). The pair is the difference between what was read and what was emitted, which is the
   thing an earlier capture could not see from inside the window.
 
 ---
@@ -292,7 +322,7 @@ verbatim and recorded.
 | Duration | Milliseconds, plus upload size -- one pass over the text and one file write. |
 
 ```cmd
-curl -X POST -H "Content-Type: text/csv" --data-binary @..\data\raw\demo_tweet.csv "http://localhost:8000/datasets?name=october.csv"
+curl -X POST -H "Content-Type: text/csv" --data-binary @..\data\raw\demo.csv "http://localhost:8000/datasets?name=october.csv"
 ```
 
 ```python
@@ -404,7 +434,7 @@ user_2,#python is awesome,1793844001200
   commas, so this is the client's job: strip them, or replace them, before uploading. Nothing is
   quoted, ever.
 - `timestamp` is epoch **milliseconds** as a long. Flink reads event time in milliseconds and
-  `datasets.demo_tweet.window_size_seconds` (60 shipped; uploads run under the target entry) becomes
+  `datasets.demo.window_size_seconds` (60 shipped; uploads run under the target entry) becomes
   60,000 of them, so a seconds-unit csv still runs and still returns 200 -- it just buckets 16 hours
   per window. The check is ordering and parsability, not plausibility, so no error will tell you.
 - Blank lines are skipped and do not count toward `rowCount`.
@@ -485,7 +515,7 @@ Do not write a client against these yet:
 | Expiry sweep on a schedule | `DatasetService.collectExpired()` exists; nothing calls it. With `upload_ttl_days: 0` it deletes nothing regardless. |
 | Kafka source | config only. |
 | Backward attribution -- a Where-From query over the graph | not built. `GET /runs/{runId}/graph` returns the whole network and stops there; nothing walks `edges` in reverse from a window, so asking "which tweets caused this trend" is still client-side work over the four arrays. |
-| `S1` state rows, and `W1` snapshots between windows | not built. `K1`'s and `M1`'s boxes are written per `state_tick_seconds` since 2026-11-22; `W1` still reports only when its window closes, because a Flink window function cannot see its own bucket mid-flight, and the sink's buffer has no recorder at all. |
+| `Sink1` state rows, and `W1` snapshots between windows | not built. The feed, source and map boxes (`K1`, `S1`, `M1`, and kind 1's `K2`, `S2`, `M2`) are written per `state_tick_seconds` since 2026-11-22 (`S1` added 2026-12-28, the posts arm the same day); `W1` still reports only when its window closes, because a Flink window function cannot see its own bucket mid-flight, and the sink's buffer has no recorder at all. |
 | `GET /runs/{runId}/graph?category=AI` | not built. The body is the run's whole graph, unfiltered; a per-category view is a client-side filter over `states` and `interactions`. |
 
 ## Config that changes what the API does
@@ -495,11 +525,12 @@ Do not write a client against these yet:
 | `application.uploads_dir` | Where `POST /datasets` writes. Relative to `backend/`. |
 | `application.upload_ttl_days` | `expiresAt` and what `collectExpired()` removes. `0` (shipped) = permanent. |
 | `datasets.target_dataset` | Which `datasets` entry the command line job reads, and what `runs.dataset` holds for a `run.bat job` run. An HTTP run records the `datasetId` it was sent, not this. A word after `job` overrides it for that run. |
-| `datasets.<name>.window_size_seconds` | The run's window when `<name>` is the target -- uploads run under `target_dataset`, so `demo_tweet`'s 60 applies. Falls back to `pipeline.window_size_seconds` when an entry sets none; the ticks must divide every configured window or the config is refused. |
-| `pipeline.pipeline_config` | Which pipeline definition a run builds: `1` (`demo_tweet`) and `2` (`twitter_x`) are runnable; `3` (`nexmark`) is declared and refused before a run row. A word after `job` overrides it for that run. |
-| `pipeline.window_size_seconds` | Fallback window length for entries that set none. The target entry's own `window_size_seconds` wins: `demo_tweet` 60 (an upload runs under it), `twitter_x` 86400 because its posts sit hours apart. No per-run override yet. |
-| `pipeline.state_tick_seconds` | How often `K1`'s and `M1`'s boxes are written. `W1` ignores it until it can be snapshotted mid-window. |
-| `pipeline.interaction_tick_seconds` | How often `K1->M1` and `M1->W1` are written. One `W1->S1` row per firing either way. |
+| `datasets.<name>.window_size_seconds` | The run's window when `<name>` is the target -- uploads run under `target_dataset`, so `demo`'s 60 applies. Falls back to `pipeline.window_size_seconds` when an entry sets none; the ticks must divide every configured window or the config is refused. |
+| `datasets.demo_post` | The companion posts file kind 1 reads beside its target or upload (`K2`'s feed). Never a target itself; it sets no window of its own. |
+| `pipeline.pipeline_config` | Which pipeline definition a run builds: `1` (`demo`) and `2` (`twitter_x`) are runnable; `3` (`nexmark`) is declared and refused before a run row. A word after `job` overrides it for that run. |
+| `pipeline.window_size_seconds` | Fallback window length for entries that set none. The target entry's own `window_size_seconds` wins: `demo` 60 (an upload runs under it), `twitter_x` 604800 (one week) because its posts sit days apart. No per-run override yet. |
+| `pipeline.state_tick_seconds` | How often the feed, source and map boxes (`K1`, `S1`, `M1`, and kind 1's `K2`, `S2`, `M2`) are written. `W1` ignores it until it can be snapshotted mid-window. |
+| `pipeline.interaction_tick_seconds` | How often `K1->S1`, `S1->M1` and `M1->W1` (and kind 1's `K2->S2`, `S2->M2`, `M2->W1`) are written. One `W1->Sink1` row per firing either way. |
 | `pipeline.duckdb_file` | Where results are written; also where the `datasets` table lives. |
 | `server.port` (`application.properties`) | The only Spring setting. |
 

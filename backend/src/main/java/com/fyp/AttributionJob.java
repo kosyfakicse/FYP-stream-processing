@@ -14,7 +14,7 @@ import com.fyp.storage.RunResults;
  *
  * <p>{@code run.bat job [dataset] [config]} may replace the two selections the file makes: the first
  * word picks a {@code datasets} entry, the second the pipeline definition ({@code 1},
- * {@code demo_tweet}, ...). With no words both come from {@code config.yaml}, which is what the API
+ * {@code demo}, ...). With no words both come from {@code config.yaml}, which is what the API
  * always runs.
  *
  * <p>Run from {@code backend/} with {@code mvn compile exec:exec "-DmainClass=com.fyp.AttributionJob"}.
@@ -33,7 +33,7 @@ public final class AttributionJob {
             RunResults results = service.fetchAll(runId);
 
             System.out.println(runId + ": " + results.outputs().size() + " window outputs, "
-                    + results.totalCounted() + " hashtag events counted from " + datasetCsv.getFileName());
+                    + results.totalCounted() + " hashtag events counted");
             for (WindowOutput output : results.outputs()) {
                 System.out.printf("[%d,%d) %-10s count=%-4d %s%n", output.windowStart(),
                         output.windowEnd(), output.category(), output.outputCount(),

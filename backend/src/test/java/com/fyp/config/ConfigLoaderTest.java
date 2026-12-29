@@ -35,7 +35,7 @@ class ConfigLoaderTest {
 
         DatasetEntry entry = config.datasets().resolveTarget();
 
-        assertThat(entry.file()).endsWith("demo_tweet.csv");
+        assertThat(entry.file()).endsWith("demo.csv");
         assertThat(entry.description()).isNotBlank();
     }
 
@@ -46,7 +46,7 @@ class ConfigLoaderTest {
      */
     @Test
     void selectsTheShapeFromThePipelineBlock() {
-        assertThat(ConfigLoader.load().pipeline().kind()).isEqualTo(PipelineKind.DEMO_TWEET);
+        assertThat(ConfigLoader.load().pipeline().kind()).isEqualTo(PipelineKind.DEMO);
     }
 
     /**
@@ -63,7 +63,7 @@ class ConfigLoaderTest {
         assertThat(overridden.pipeline().pipelineConfig()).isEqualTo("3");
         assertThat(overridden.pipeline().kind()).isEqualTo(PipelineKind.NEXMARK);
         assertThat(overridden.pipeline().batchSize()).isEqualTo(config.pipeline().batchSize());
-        assertThat(config.datasets().targetDataset()).isEqualTo("demo_tweet");
+        assertThat(config.datasets().targetDataset()).isEqualTo("demo");
         assertThat(config.pipeline().pipelineConfig()).isEqualTo("1");
     }
 
@@ -80,16 +80,37 @@ class ConfigLoaderTest {
 
     /**
      * A misspelled key under {@code datasets:} binds to null and fails much later, when a run asks the
-     * missing entry for its file -- so the three declared datasets are pinned here, where the failure
-     * names config.yaml.
+     * missing entry for its file -- so the declared datasets are pinned here, where the failure names
+     * config.yaml. {@code demo_post} is the companion feed kind 1 reads beside its target, not a target
+     * itself, so it is resolved through its own accessor.
      */
     @Test
-    void shipsTheThreeDeclaredDatasetEntries() {
+    void shipsTheDeclaredDatasetEntries() {
         DatasetConfig config = ConfigLoader.load().datasets();
 
-        assertThat(config.demoTweet()).isNotNull();
+        assertThat(config.demo()).isNotNull();
+        assertThat(config.demoPost()).isNotNull();
+        assertThat(config.demoPost().windowSizeSeconds()).isNull();
         assertThat(config.twitterX()).isNotNull();
         assertThat(config.nexmark()).isNotNull();
+    }
+
+    @Test
+    void resolvesTheDemoPostCompanionToItsFile() {
+        DatasetConfig config = ConfigLoader.load().datasets();
+
+        assertThat(config.resolveDemoPost().file()).endsWith("demo_post.csv");
+    }
+
+    /** A target with a missing companion file fails the run, not the config load, naming the entry. */
+    @Test
+    void failsWhenTheDemoPostCompanionHasNoFile() {
+        DatasetConfig config = new DatasetConfig("demo",
+                new DatasetEntry("tweets", "data/raw/demo.csv", null), null, null, null, null);
+
+        assertThatThrownBy(config::resolveDemoPost)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Dataset config not found: demo_post");
     }
 
     /**
@@ -107,15 +128,15 @@ class ConfigLoaderTest {
 
     @Test
     void acceptsHyphenatedTargetNamesLikePythonDid() {
-        DatasetConfig config = new DatasetConfig("demo-tweet",
-                new DatasetEntry("tweets", "data/raw/demo_tweet.csv", null), null, null, null);
+        DatasetConfig config = new DatasetConfig("twitter-x",
+                null, null, new DatasetEntry("X", "data/raw/twitter-posts.csv", null), null, null);
 
-        assertThat(config.resolveTarget().file()).isEqualTo("data/raw/demo_tweet.csv");
+        assertThat(config.resolveTarget().file()).isEqualTo("data/raw/twitter-posts.csv");
     }
 
     @Test
     void failsWhenTheTargetDatasetHasNoFile() {
-        DatasetConfig config = new DatasetConfig("nexmark", null, null, null,
+        DatasetConfig config = new DatasetConfig("nexmark", null, null, null, null,
                 new DatasetEntry("Nexmark benchmark (future)", null, null));
 
         assertThatThrownBy(config::resolveTarget)
@@ -125,7 +146,7 @@ class ConfigLoaderTest {
 
     @Test
     void failsWhenTheTargetDatasetIsUnknown() {
-        DatasetConfig config = new DatasetConfig("stock-prices", null, null, null, null);
+        DatasetConfig config = new DatasetConfig("stock-prices", null, null, null, null, null);
 
         assertThatThrownBy(config::resolveTarget)
                 .isInstanceOf(IllegalStateException.class)
@@ -171,9 +192,9 @@ class ConfigLoaderTest {
 
         assertThat(pipeline.windowSizeSeconds() % pipeline.stateTickSeconds()).isZero();
         assertThat(pipeline.windowSizeSeconds() % pipeline.interactionTickSeconds()).isZero();
-        assertThat(config.datasets().demoTweet().windowSizeSeconds() % pipeline.stateTickSeconds())
+        assertThat(config.datasets().demo().windowSizeSeconds() % pipeline.stateTickSeconds())
                 .isZero();
-        assertThat(config.datasets().demoTweet().windowSizeSeconds() % pipeline.interactionTickSeconds())
+        assertThat(config.datasets().demo().windowSizeSeconds() % pipeline.interactionTickSeconds())
                 .isZero();
         assertThat(config.datasets().twitterX().windowSizeSeconds() % pipeline.stateTickSeconds())
                 .isZero();
@@ -189,18 +210,19 @@ class ConfigLoaderTest {
     void prefersTheTargetEntriesWindowOverThePipelineFallback() {
         AppConfig config = ConfigLoader.load();
 
-        assertThat(config.datasets().demoTweet().windowSizeSeconds()).isEqualTo(60);
-        assertThat(config.datasets().twitterX().windowSizeSeconds()).isEqualTo(86_400);
+        assertThat(config.datasets().demo().windowSizeSeconds()).isEqualTo(60);
+        assertThat(config.datasets().twitterX().windowSizeSeconds()).isEqualTo(604_800);
         assertThat(config.windowSizeSeconds()).isEqualTo(60);
-        assertThat(config.withSelections("twitter_x", "").windowSizeSeconds()).isEqualTo(86_400);
+        assertThat(config.withSelections("twitter_x", "").windowSizeSeconds()).isEqualTo(604_800);
     }
 
     /** An entry that sets no window uses the pipeline value, which is the only window an upload has. */
     @Test
     void fallsBackToThePipelineWindowWhenTheEntrySetsNone() {
         AppConfig config = new AppConfig(
-                new DatasetConfig("demo_tweet",
-                        new DatasetEntry("tweets", "data/raw/demo_tweet.csv", null), null, null, null),
+                new DatasetConfig("demo",
+                        new DatasetEntry("tweets", "data/raw/demo.csv", null),
+                        new DatasetEntry("posts", "data/raw/demo_post.csv", null), null, null, null),
                 new PipelineConfig("1", new FlinkConfig(1), 45, 15, 15, 100, "data/x.duckdb"),
                 new ApplicationConfig("data/uploads", 0));
 
@@ -213,7 +235,7 @@ class ConfigLoaderTest {
         assertThatThrownBy(() -> ConfigLoader.load("config-straddling-dataset-window.yaml"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("state_tick_seconds = 5")
-                .hasMessageContaining("window_size_seconds of dataset entry 'demo_tweet' = 16");
+                .hasMessageContaining("window_size_seconds of dataset entry 'demo' = 16");
     }
 
     @Test
@@ -221,7 +243,7 @@ class ConfigLoaderTest {
         String json = ConfigLoader.toJson(ConfigLoader.load());
 
         assertThat(json)
-                .contains("\"target_dataset\":\"demo_tweet\"")
+                .contains("\"target_dataset\":\"demo\"")
                 .contains("\"pipeline_config\":\"1\"")
                 .contains("\"window_size_seconds\"")
                 .contains("\"batch_size\"")

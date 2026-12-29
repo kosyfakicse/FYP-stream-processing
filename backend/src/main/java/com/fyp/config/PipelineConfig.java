@@ -3,7 +3,7 @@ package com.fyp.config;
 /**
  * The pipeline block: which shape a run builds, how Flink runs it, and where results are stored.
  *
- * @param pipelineConfig the shape, by digit or name -- {@code 1}, {@code demo_tweet}, ...
+ * @param pipelineConfig the shape, by digit or name -- {@code 1}, {@code demo}, ...
  * @param flink Flink job settings
  * @param windowSizeSeconds fallback width of each tumbling window; a dataset entry may override it
  * @param stateTickSeconds how often each vertex writes a row about what its box holds

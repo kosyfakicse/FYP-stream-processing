@@ -209,7 +209,9 @@ with st.container(border=True):
     with window_col:
         window_label = st.selectbox("Window", options=window_labels, key="tin_window_select")
 
-st.caption("Chain: " + " → ".join(ordered_ids))
+st.caption(
+    "Each letter sits in its own column. Arrows follow the stored edges."
+)
 
 selected_category = None if category_label == "All categories" else category_label
 window_ms = None if window_label == "All windows" else windows[window_labels.index(window_label) - 1]
@@ -316,7 +318,7 @@ def network_panel():
                     highlighted=highlighted,
                     highlighted_edges=highlighted_edges,
                 ),
-                height=280,
+                height=320,
                 key="tin_graph",
                 on_select="rerun",
                 alt="Directed operator graph for the selected run",
